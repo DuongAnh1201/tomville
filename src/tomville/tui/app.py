@@ -1,17 +1,20 @@
-"""The Tomville app: office floor plus Team and Events panels and a key bar."""
+"""The Tomville app: office floor, Attention, Team, Board, Timeline, and key bar."""
 
 from __future__ import annotations
 
 import re
+import subprocess
 import time
+import webbrowser
 from pathlib import Path
 from datetime import datetime
 from rich.text import Text
 
 from tomville.core import docs
 from tomville.core.events import EventReader
-from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, Column, Event
+from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event
 from tomville.core.settings import load_settings
+from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -25,7 +28,7 @@ from tomville.tui.office import OfficeView
 # Terminal cells are roughly twice as tall as they are wide.
 MIN_OFFICE_WIDTH = 30
 MIN_OFFICE_HEIGHT = 10
-MIN_SIDEBAR_HEIGHT = 14  # Team 5 + Board 3 + Events 6 (including borders)
+MIN_SIDEBAR_HEIGHT = 18  # Attention 4 + Team 5 + Board 3 + Timeline 6 (including borders)
 
 FPS_CHOICES = (5, 10, 15, 30)
 DEFAULT_FPS = 10
@@ -63,7 +66,48 @@ class EventsPanel(RichLog):
     """
 
     def on_mount(self) -> None:
-        self.border_title = "Events"
+        self.border_title = "Timeline"
+
+
+class AttentionPanel(Static):
+    DEFAULT_CSS = """
+    AttentionPanel { height: auto; min-height: 4; max-height: 10; border: round $warning; padding: 0 1; }
+    """
+
+    def on_mount(self) -> None:
+        self.border_title = "Needs Attention"
+        self.items: list[AttentionItem] = []
+        self.selected = 0
+        self.render_items()
+
+    def set_items(self, items: list[AttentionItem]) -> None:
+        self.items = items
+        self.selected = min(self.selected, max(0, len(items) - 1))
+        self.render_items()
+
+    def move(self, step: int) -> None:
+        if self.items:
+            self.selected = (self.selected + step) % len(self.items)
+            self.render_items()
+
+    def selected_item(self) -> AttentionItem | None:
+        return self.items[self.selected] if self.items else None
+
+    def render_items(self) -> None:
+        if not self.items:
+            self.update("Nothing needs attention")
+            return
+        text = Text()
+        for index, item in enumerate(self.items):
+            marker = "› " if index == self.selected else "  "
+            target = item.task_id or item.agent or "event"
+            line = f"{marker}{item.severity.value.upper()} · {target}: {item.reason}"
+            text.append(line + ("\n" if index < len(self.items) - 1 else ""), style="bold reverse" if index == self.selected else "")
+        self.update(text)
+
+
+# Keep the widget's established name for callers while presenting it as the timeline.
+TimelinePanel = EventsPanel
 
 
 def make_world(settings, lead: str | None = None) -> World:
@@ -89,6 +133,9 @@ class TomvilleApp(App):
     BINDINGS = [
         Binding("t", "toggle_sidebar", "Sidebar"),
         Binding("g", "board_interval", "Board interval"),
+        Binding("up", "attention_previous", "Previous attention", show=False),
+        Binding("down", "attention_next", "Next attention", show=False),
+        Binding("enter", "open_attention", "Open attention"),
         Binding("q", "quit", "Quit"),
         Binding("f", "cycle_fps", "FPS"),
         Binding("s", "cycle_style", "Style"),
@@ -112,6 +159,8 @@ class TomvilleApp(App):
         self.ville = getattr(self.settings, 'name', '') or ville
         self.reader = EventReader(self.project, self.settings)
         self.reader.snapshot = self.load_snapshot
+        self.timeline = TimelineStore(self.project)
+        self.attention_rules = AttentionRules()
         self.live = live
         self.world = make_world(self.settings, lead)
         self.sprites = sprites or Sprites.from_settings(self.settings)
@@ -125,15 +174,23 @@ class TomvilleApp(App):
         with Container(id="main"):
             yield OfficeView(self.world, self.sprites)
             with Vertical(id="sidebar"):
+                yield AttentionPanel()
                 yield TeamPanel()
                 yield BoardPanel()
-                yield EventsPanel()
+                yield TimelinePanel()
         yield Footer()
 
     def on_mount(self) -> None:
         self.title = f"{self.ville} · {self.project.name}"
         self._apply_layout(self.size.width, self.size.height)
-        self.query_one(EventsPanel).write("Office open. Waiting for agents…")
+        records = self.timeline.read()
+        self.attention_rules.restore(records)
+        timeline = self.query_one(TimelinePanel)
+        for record in records:
+            timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
+        if not records:
+            timeline.write("Office open. Waiting for agents…")
+        self._show_attention()
         self._start_timer()
         if getattr(self.settings, 'theme', 'night') == 'game-boy':
             self.theme = 'textual-light'
@@ -164,7 +221,7 @@ class TomvilleApp(App):
 
     def _flush_notes(self) -> None:
         for note in self.sprites.take_notes():
-            for log in self.query(EventsPanel):
+            for log in self.query(TimelinePanel):
                 log.write(note)
 
     def action_cycle_style(self) -> None:
@@ -211,7 +268,30 @@ class TomvilleApp(App):
         self._apply_layout(self.size.width, self.size.height)
 
     def action_help(self) -> None:
-        self.notify("q quit · t sidebar · G board interval · ? help.", title="Keys")
+        self.notify("Enter opens attention · ↑/↓ selects · q quit · t sidebar · G board interval · ? help.", title="Keys")
+
+    def action_attention_previous(self) -> None:
+        self.query_one(AttentionPanel).move(-1)
+
+    def action_attention_next(self) -> None:
+        self.query_one(AttentionPanel).move(1)
+
+    def action_open_attention(self) -> None:
+        item = self.query_one(AttentionPanel).selected_item()
+        if item is None:
+            return
+        if item.url:
+            webbrowser.open(item.url)
+            return
+        target = item.pane_id or item.agent
+        if not target:
+            self.notify("This attention item has no pane or task link", title="Needs Attention")
+            return
+        try:
+            from tomville.core.commands import run_command
+            run_command(["herdr", "agent", "focus", target], self.project)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            self.notify(str(error), title="Could not open pane")
 
     def action_board_interval(self):
         choices = (15, 30, 60, 120)
@@ -228,7 +308,6 @@ class TomvilleApp(App):
 
     def handle_event(self, event: Event) -> None:
         """Every event from the reader: the world moves pets, the panels show it."""
-        self.world.apply(event)
         if isinstance(event, AgentAppeared):
             message = f"{event.agent.name} appeared ({event.agent.status})"
         elif isinstance(event, AgentStatusChanged):
@@ -249,10 +328,29 @@ class TomvilleApp(App):
             m = event.message
             text = re.sub(r"<[^>]+>", "", m.text).strip().replace("\n", " ") if m.via.startswith("telegram") else m.text
             message = f"{'📱 ' if m.via.startswith('telegram') else ''}{m.sender or '?'} → {m.to}: {text}"
+        elif isinstance(event, ReportedEvent):
+            message = event.message
         else:
             return
-        self.query_one(EventsPanel).write(Text(f"{datetime.now():%H:%M:%S} {message}"))
+        record = normalize(event, self.reader.agents, getattr(self.reader.settings, "source", "github"))
+        self.timeline.append(record)
+        resolved = self.attention_rules.apply(record)
+        timeline = self.query_one(TimelinePanel)
+        timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
+        if resolved and record.type.value != "resolved":
+            for item in resolved:
+                resolution = resolution_record(item, record)
+                self.timeline.append(resolution)
+                self.attention_rules.apply(resolution)
+                timeline.write(Text(f"{resolution.time.astimezone():%H:%M:%S} {resolution.message}"))
+        self.world.apply(event)
+        self._show_attention()
         self._show_state()
+
+    def _show_attention(self) -> None:
+        items = self.attention_rules.ordered()
+        self.world.set_attention(items)
+        self.query_one(AttentionPanel).set_items(items)
 
     def _show_state(self) -> None:
         self.query_one(TeamPanel).update(Text("\n".join(f"{a.name}  {a.kind}  {a.status}" for a in self.reader.agents.values()) or "No agents yet"))

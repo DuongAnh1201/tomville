@@ -22,6 +22,7 @@ from tomville.core.models import (
     AgentAppeared,
     AgentLeft,
     AgentStatusChanged,
+    AttentionItem,
     Card,
     CardChanged,
     CardRemoved,
@@ -150,6 +151,7 @@ class World:
         self.play: Play = play() if play else NullPlay()
         self.pets: dict[str, Pet] = {}
         self.cards: dict[str, Card] = {}
+        self.attention: list[AttentionItem] = []
         self.parcels: dict[str, Parcel] = {}
         self.office: OfficeMap | None = None
         self.size: Cell = (0, 0)
@@ -178,6 +180,10 @@ class World:
             self.pets[agent.name] = self._new_pet(agent)
         if fresh:
             self._relayout(snap=True)
+
+    def set_attention(self, items: list[AttentionItem]) -> None:
+        """Store unresolved human work derived from the event timeline."""
+        self.attention = list(items)
 
     def apply(self, event: Event) -> None:
         if isinstance(event, AgentAppeared):

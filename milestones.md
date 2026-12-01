@@ -280,12 +280,30 @@ Agents and Tom read and write Markdown together. Project docs (README, `docs/`, 
 
 **Done:** 2026-11-03. Check run by the lead in a scratch repo: claude2 (Board) and codex1 (Sprites) edited in parallel from one base and both survived; both editing Board gave a conflict, resolve refused while markers were left and passed after the fix; `tmv doc log` showed claude2, codex1, the conflict and the resolve (#110).
 
+## M19 · Event timeline and Attention Mode
+
+Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Observe → Decide → Act → Learn structure. Events are normalized and saved first, rules determine whether a person needs to intervene, and resolutions return to the timeline. Later phases remain separate follow-up work.
+
+- [x] Shared timeline event schema and normalization for herdr, board, messages, and docs
+- [x] Append-only `.tomville/events.jsonl` storage, shared across worktrees
+- [x] Attention rules for blocked, approval, login, merge conflict, urgent review, and departed agents
+- [x] Persistent, severity/wait-time-sorted Needs Attention panel above Team, Board, and Timeline
+- [x] Enter opens the linked issue/PR or focuses the herdr pane; resumed/resolved events clear items and are saved
+- [x] Tests cover blocked → Attention, resumed → cleared, and priority ordering
+
+**Check:** with recorded events, confirm blocked creates an Attention item, resumed clears it with a saved `resolved` event, and multiple items sort by severity then waiting time. Confirm Enter opens a linked task or focuses a pane.
+
+**Check run 2026-12-01:** `PYTHONPATH=src uv run pytest -q` — 548 passed. The timeline tests exercise persisted events, resolution, priority, and Enter focusing a pane through a stubbed herdr command.
+
+**Done:** 2026-12-01 · PR #113.
+
 ---
 
 ## Changes
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-01: M19 Phase 1 added from `PhatLocal/12-01-2026_ideas.txt` and Tom's event-to-resolution workflow (#112). Filterable timeline, configurable alerts, replay, and metrics stay in later phases.
 - 2026-11-03: Release 0.3.0 to PyPI: M18 shared Markdown docs, pane fix for herdr 0.9.5, rules block in AGENTS.md only, tests isolated from the live ville. 0.2.1 had been merged but never tagged, so its Telegram fixes ship here (#110). M18 done.
 - 2026-11-03: Known issue #109 (future): a ville writes outside the project (worker worktrees beside the repo, shared checkout for pane workers, `~/.tomville`).
 - 2026-10-28: Doc changes reach the team (#97): `tmv watch` exits on them, office Events line and 📄 to the shelf, secretary "Doc changes" part, Telegram `/doc read|watch`. New shared event type `DocChanged` in `models.py`.

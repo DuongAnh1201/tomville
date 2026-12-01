@@ -6,7 +6,7 @@ the renderer. Change them only through the lead (see AGENTS.md).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -70,6 +70,65 @@ class Column(StrEnum):
     DONE = "done"
 
 
+class TimelineType(StrEnum):
+    """Normalized event kinds persisted in the local activity timeline."""
+
+    AGENT_APPEARED = "agent_appeared"
+    STATUS_CHANGED = "status_changed"
+    BLOCKED = "blocked"
+    APPROVAL_NEEDED = "approval_needed"
+    LOGIN_NEEDED = "login_needed"
+    MERGE_CONFLICT = "merge_conflict"
+    RESUMED = "resumed"
+    TASK_MOVED = "task_moved"
+    TASK_REMOVED = "task_removed"
+    AGENT_GONE = "agent_gone"
+    MESSAGE_SENT = "message_sent"
+    DOC_CHANGED = "doc_changed"
+    BOARD_OFFLINE = "board_offline"
+    BOARD_ONLINE = "board_online"
+    RESOLVED = "resolved"
+
+
+class Severity(StrEnum):
+    INFO = "info"
+    NORMAL = "normal"
+    WARNING = "warning"
+    URGENT = "urgent"
+    CRITICAL = "critical"
+
+
+@dataclass(frozen=True)
+class TimelineEvent:
+    """One source-normalized, append-only event record."""
+
+    id: str
+    time: datetime
+    source: str
+    type: TimelineType
+    message: str
+    severity: Severity = Severity.INFO
+    agent: str | None = None
+    task_id: str | None = None
+    pane_id: str | None = None
+    url: str | None = None
+    related_event_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AttentionItem:
+    """An unresolved event that requires a person to take action."""
+
+    id: str
+    agent: str | None
+    task_id: str | None
+    reason: str
+    created_at: datetime
+    pane_id: str | None
+    url: str | None
+    severity: Severity
+
+
 @dataclass(frozen=True)
 class Card:
     """One task on the board: a GitHub issue or a TASKS.md row."""
@@ -110,6 +169,7 @@ class AgentStatusChanged:
 @dataclass(frozen=True)
 class AgentLeft:
     name: str
+    pane_id: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -147,6 +207,21 @@ class BoardOnline:
     pass
 
 
+@dataclass(frozen=True)
+class ReportedEvent:
+    """A normalized intervention/activity event supplied by a source adapter."""
+
+    source: str
+    type: TimelineType
+    message: str
+    severity: Severity = Severity.INFO
+    agent: str | None = None
+    task_id: str | None = None
+    pane_id: str | None = None
+    url: str | None = None
+    related_event_id: str | None = None
+
+
 Event = (
     AgentAppeared
     | AgentStatusChanged
@@ -157,4 +232,5 @@ Event = (
     | DocChanged
     | BoardOffline
     | BoardOnline
+    | ReportedEvent
 )

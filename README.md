@@ -77,6 +77,12 @@ The boss sits at the top, behind the boss desk, facing the workers. The task boa
 
 In portrait, the sidebar moves under the office floor.
 
+## Event timeline and Attention Mode
+
+Events from herdr, agents, and the task board are normalized into one schema and appended to `.tomville/events.jsonl`. Tomville evaluates each event for urgency before updating the office. Events that do not need a person update the timeline and office; events that do create a prioritized item in **Needs Attention**. Use ↑/↓ to select an item and Enter to focus its herdr pane or open its issue/PR link. When an agent resumes or a task is resolved, Tomville records a `resolved` event and removes the item.
+
+The flow is **Observe → Decide → Act → Learn**: normalize and store → evaluate urgency → create an Attention item when a person is needed → let the alert policy decide whether to notify → open the relevant pane or task → save the resolution. Configurable alert delivery, timeline filtering, and replay are later phases.
+
 ## How agent status becomes pet behaviour
 
 | herdr status | Pet goes to | Animation | Extra |
@@ -259,10 +265,10 @@ What you see:
 ## Architecture
 
 ```
- herdr events (status changes) ─┐
- messages.jsonl (tmv send, hook)├─▶  Event reader  ─▶  World model  ─▶  Renderer (Textual)  ─▶  screen
- GitHub Issues / TASKS.md      ─┘                      pets, zones,       sprite frames,
-                                                        targets, paths     frame timer
+ herdr / GitHub / agent events ─┐
+ messages.jsonl (tmv send, hook)├─▶  Event reader  ─▶  Normalize + timeline ─▶ Rules ─┬─▶ Attention
+ docs / TASKS.md               ─┘                         events.jsonl          │         └─▶ World ─▶ Renderer ─▶ screen
+                                                                              └─ no intervention: timeline + office
                                                               ▲
                                           settings.toml ──────┘  (fps, sprite style, pets)
 ```
@@ -270,6 +276,7 @@ What you see:
 | Part | Job |
 | --- | --- |
 | Event reader | Runs `herdr agent list` once at start, then listens to herdr's live event stream (`pane.agent_status_changed`, `pane.agent_detected`, `pane.closed`) instead of polling. Also follows the message log and reads the board (GitHub Issues every `check_seconds`, or `TASKS.md` when it changes). Turns them into events: "codex1 became blocked", "claude → codex1: Fix the login test", "T1 moved to review". Falls back to polling `herdr agent list` every `poll_seconds` if the stream drops |
+| Timeline and rules | Converts source events into stable records in `.tomville/events.jsonl`; attention rules create and resolve human-action items. The sidebar puts prioritized **Needs Attention** above Team, Board, and Timeline |
 | World model | Holds each pet's position, target zone and current animation. Events change targets; it does not draw anything |
 | Movement | Each tick, a pet steps one cell toward its target: first along x, then along y, around walls |
 | Renderer | A Textual widget that draws the office map, then each pet's current frame at its position. Textual only redraws changed cells |
