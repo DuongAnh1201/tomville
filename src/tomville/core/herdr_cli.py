@@ -12,6 +12,7 @@ CALLS = {
     ('agent', 'list'): (0, {}),
     ('agent', 'rename'): (2, {}),
     ('agent', 'prompt'): (2, {'--wait': False, '--timeout': True}),
+    ('agent', 'focus'): (1, {}),
     ('agent', 'send-keys'): (2, {}),
     ('agent', 'start'): (1, {'--kind': True, '--pane': True, '--timeout': True}),
     ('agent', 'explain'): (1, {}),

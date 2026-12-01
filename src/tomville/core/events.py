@@ -91,10 +91,10 @@ class EventReader:
             if old is None:
                 events.append(AgentAppeared(agent))
             elif old.name != agent.name or old.kind != agent.kind:
-                events.extend([AgentLeft(old.name), AgentAppeared(agent)])
+                events.extend([AgentLeft(old.name, old.pane_id), AgentAppeared(agent)])
             elif old.status != agent.status:
                 events.append(AgentStatusChanged(agent.name, old.status, agent.status))
-        events.extend(AgentLeft(a.name) for pane, a in self.agents.items() if pane not in current)
+        events.extend(AgentLeft(a.name, a.pane_id) for pane, a in self.agents.items() if pane not in current)
         self.agents = current
         return events
 
