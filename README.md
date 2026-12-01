@@ -481,6 +481,8 @@ place = "here"
 [agents.codex1]
 kind = "codex"
 place = "worktree"
+color = "#2997FF"
+work_category = "development"
 
 [agents.secretary]
 kind = "claude"

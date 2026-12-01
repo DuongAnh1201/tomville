@@ -4,6 +4,9 @@ import os
 from pathlib import Path
 import tomllib
 
+from tomville.core.models import WorkCategory
+from tomville.core.presentation import normalize_agent_color, parse_work_category
+
 
 @dataclass
 class ReaderSettings:
@@ -39,9 +42,11 @@ class AgentSpec:
     branch: str = ''  # worktree branch; empty: the agent's name
     role: str = ''
     email: str = ''  # secretary: the only address it sends to
+    color: str = ''
+    work_category: WorkCategory | None = None
 
     def __post_init__(self):
-        for key in ('kind', 'model', 'branch', 'role', 'email'):
+        for key in ('kind', 'model', 'branch', 'role', 'email', 'color'):
             if not isinstance(getattr(self, key), str):
                 raise ValueError(f'agents.{self.name}.{key} must be text')
         if not self.kind:
@@ -50,6 +55,13 @@ class AgentSpec:
             raise ValueError(f'agents.{self.name}.place must be one of {PLACES}')
         if self.role not in ROLES:
             raise ValueError(f'agents.{self.name}.role must be one of {ROLES}')
+        if self.color:
+            object.__setattr__(self, 'color', normalize_agent_color(self.color))
+        if self.work_category is not None:
+            category = parse_work_category(self.work_category)
+            if category is None:
+                raise ValueError(f'agents.{self.name}.work_category is not a supported category')
+            object.__setattr__(self, 'work_category', category)
 
     @property
     def worktree_branch(self) -> str:
@@ -59,11 +71,15 @@ class AgentSpec:
 def agent_specs(table):
     if not isinstance(table, dict) or any(not isinstance(v, dict) for v in table.values()):
         raise ValueError('agents must contain one table per agent')
-    known = {'kind', 'model', 'place', 'branch', 'role', 'email'}
+    known = {'kind', 'model', 'place', 'branch', 'role', 'email', 'color', 'work_category'}
     for name, spec in table.items():
         if unknown := set(spec) - known:
             raise ValueError(f'agents.{name}: unknown key {sorted(unknown)[0]}')
-    return {name: AgentSpec(name=name, **spec) for name, spec in table.items()}
+    specs = {name: AgentSpec(name=name, **spec) for name, spec in table.items()}
+    colors = [spec.color for spec in specs.values() if spec.color]
+    if len(colors) != len(set(colors)):
+        raise ValueError('configured agent colors must be unique')
+    return specs
 
 
 def telegram_settings(table):
