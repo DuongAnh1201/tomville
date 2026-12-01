@@ -1,6 +1,7 @@
 """Offline board: a Markdown table with id, title, status and agent columns."""
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.models import Card, Column
+from tomville.core.presentation import parse_work_category
 
 
 class TasksMarkdownBoard:
@@ -31,7 +32,12 @@ class TasksMarkdownBoard:
                 if all(not c.strip('-: ') for c in cells):
                     continue
                 row = dict(zip(headers, cells, strict=True))
-                cards.append(Card(row['id'], row['title'], Column(row['status'].lower()), row['agent'] if row['agent'] not in ('', '-') else None))
+                category = parse_work_category(row.get('category'))
+                cards.append(Card(
+                    row['id'], row['title'], Column(row['status'].lower()),
+                    row['agent'] if row['agent'] not in ('', '-') else None,
+                    work_category=category,
+                ))
             self.cards, self.stamp = cards, stamp
             return list(cards)
         except (OSError, ValueError, KeyError) as exc:
