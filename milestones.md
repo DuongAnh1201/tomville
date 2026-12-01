@@ -295,6 +295,8 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 
 **Check run 2026-12-01:** `PYTHONPATH=src uv run pytest -q` — 548 passed. The timeline tests exercise persisted events, resolution, priority, and Enter focusing a pane through a stubbed herdr command.
 
+**Done:** 2026-12-01 · PR #113.
+
 ---
 
 ## Changes
