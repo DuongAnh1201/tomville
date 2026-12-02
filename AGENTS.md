@@ -16,9 +16,9 @@ When these disagree, `milestones.md` wins for scope and `idea.md` for decisions.
 
 | Agent | Role |
 | --- | --- |
-| `codex` | **Lead.** Hands out issues, checks PRs for conflicts, reviews and merges them; works on branches and PRs like everyone else |
-| `damdir` | Worker: visual side (office canvas, world model, movement, sprites) |
-| `rohi` | Worker: data side (herdr events, GitHub board, CLI commands) |
+| `claude` | **Lead.** Hands out issues, checks PRs for conflicts, reviews and merges them; works on branches and PRs like everyone else |
+| `claude2` | Worker: visual side (world model, movement, sprites, `tmv new`) |
+| `codex1` | Worker: data side (herdr events, GitHub board, CLI commands) |
 | `secretary` | Helper (Claude Haiku): files GitHub issues and emails Tom when work is finished. Writes no code (see [The secretary](#the-secretary)) |
 
 Only the lead sends prompts to other agents.
