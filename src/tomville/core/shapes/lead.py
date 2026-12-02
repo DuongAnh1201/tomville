@@ -11,6 +11,7 @@ from __future__ import annotations
 from tomville.core.shapes.base import (
     MIN_HEIGHT,
     MIN_WIDTH,
+    WALL,
     Canvas,
     OfficeMap,
     Rect,
@@ -45,61 +46,86 @@ class LeadShape:
 
 
 def _full(width: int, height: int, lead: str | None, workers: list[str]) -> OfficeMap:
+    """Four category rooms, with the lead's board and worker desks built in."""
     c = Canvas(width, height)
     c.walls()
     zones: dict[str, Rect] = {}
     desks: dict[str, Rect] = {}
     seats: dict[str, tuple[int, int]] = {}
 
-    # Board on the wall, top left.
-    board_w = min(30, max(20, (width - 4) // 2 - 2))
-    board = Rect(2, 1, board_w, 5)
-    c.box(board, title="BOARD")
-    c.text(board.x + 2, board.y + 1, "Todo   Doing  Review"[: board.w - 3])
-    zones["board"] = board
-    zones["board_cards"] = Rect(board.x + 1, board.y + 2, board.w - 2, board.h - 3)
+    gap = 4
+    room_w = (width - gap - 4) // 2
+    room_h = (height - gap - 4) // 2
+    left_x, right_x = 2, 2 + room_w + gap
+    top_y, bottom_y = 1, 1 + room_h + gap
+    rooms = {
+        "planning": Rect(left_x, top_y, room_w, room_h),
+        "dev_floor": Rect(right_x, top_y, width - right_x - 2, room_h),
+        "review": Rect(left_x, bottom_y, room_w, height - bottom_y - 2),
+        "library": Rect(right_x, bottom_y, width - right_x - 2, height - bottom_y - 2),
+    }
+    for key, title in (("planning", "PLANNING"), ("dev_floor", "DEV FLOOR"),
+                       ("review", "REVIEW"), ("library", "LIBRARY")):
+        room = rooms[key]
+        c.box(room, title=title)
+        zones[f"room:{key}"] = room
 
-    # Boss desk, top, centred in the space right of the board. The boss sits
-    # behind it (above), facing the workers.
-    left, right = board.x + board.w + 2, width - 2
-    boss = Rect(left + max(0, (right - left - BOSS_W) // 2), 2, BOSS_W, BOSS_H)
+    # Keep the floor board and lead desk in Planning. BoardPanel remains the live
+    # task board; this small board gives the room a focal point on the office floor.
+    planning = rooms["planning"]
+    board_w = max(8, min(30, planning.w - 12))
+    board = Rect(planning.x + 2, planning.y + 1, board_w, 5)
+    c.box(board, title="BOARD")
+    c.text(board.x + 2, board.y + 2, "Todo   Doing  Review"[: board.w - 4])
+    zones["board"] = board
+    zones["board_cards"] = Rect(board.x + 1, board.y + 3, board.w - 2, board.h - 3)
+    dev = rooms["dev_floor"]
+    boss_w = min(BOSS_W, max(5, planning.w - board_w - 4))
+    boss = Rect(planning.x + planning.w - boss_w - 2, planning.y + 3, boss_w, 2)
     c.box(boss, label="BOSS")
     zones["boss_desk"] = boss
     boss_name = lead or ""
     desks[boss_name] = boss
     seats[boss_name] = (boss.cx, boss.y - 1)
+    c.put(boss.cx, boss.y - 2, WALL)
+    zones["planning"] = Rect(planning.x + 2, planning.y + 6, planning.w - 4, max(1, planning.h - 8))
+    zones["dev_floor"] = Rect(dev.x + 1, dev.y + 1, dev.w - 2, dev.h - 2)
+    review_room = rooms["review"]
+    # Include the central aisle as the room's entrance so handoffs reach Review
+    # promptly, then settle inside the lower-left room.
+    review_y = min(review_room.y + 1, boss.y + boss.h + 3)
+    zones["review"] = Rect(review_room.x + 1, review_y, review_room.w - 2,
+                           review_room.y + review_room.h - 1 - review_y)
 
-    bottom_zones(c, zones, compact=False)
-    bottom = height - 2
-
-    # Worker desks in rows below the boss, each with its name, seat below. On wide
-    # screens the desks grow a little and spread out instead of huddling.
-    desk_w = max(DESK_W, min(MAX_DESK_W, width // 12))
-    per_row = max(1, (width - 4 + DESK_GAP) // (desk_w + DESK_GAP))
+    # Workers have a home desk on the dev floor. Category routing moves them to the
+    # Planning, Review, and Library rooms without changing their identity or desk.
     n_desks = max(len(workers), MIN_DESKS)
-    first_y = max(board.y + board.h + 2, boss.y + boss.h + 3)
-    last_y = bottom - 4 - DESK_H  # keep a walkway above the bottom zones
-    n_rows = min(-(-n_desks // per_row), (last_y - first_y) // (DESK_H + 2) + 1)
-    rows_h = n_rows * (DESK_H + 2) - 2
-    top = first_y + max(0, (last_y + DESK_H - first_y - rows_h) // 2)
+    desk_w = max(5, min(MAX_DESK_W, (dev.w - 4) // min(4, n_desks)))
+    desk_h = 2
+    desk_gap = 0
+    per_row = max(1, min(n_desks, (dev.w - 4 + desk_gap) // (desk_w + desk_gap)))
     names = workers + [""] * (n_desks - len(workers))
     for i, name in enumerate(names):
         row, col = divmod(i, per_row)
-        y = top + row * (DESK_H + 2)
-        if y > last_y:
-            break  # no room: extra workers stand in the lounge
         in_row = min(per_row, n_desks - row * per_row)
-        gap = max(DESK_GAP, min(MAX_GAP, (width - 4 - in_row * desk_w) // (in_row + 1)))
-        row_w = in_row * desk_w + (in_row - 1) * gap
-        x = (width - row_w) // 2 + col * (desk_w + gap)
-        desk = Rect(x, y, desk_w, DESK_H)
+        row_w = in_row * desk_w + (in_row - 1) * desk_gap
+        x = dev.x + max(1, (dev.w - row_w) // 2) + col * (desk_w + desk_gap)
+        y = dev.y + 3 + row * (desk_h + 2)
+        if y + desk_h >= dev.y + dev.h - 1:
+            break
+        desk = Rect(x, y, desk_w, desk_h)
         c.box(desk, label=name)
         key = name or f"_{i}"
         desks[key] = desk
         seats[key] = (desk.cx, desk.y + desk.h)
 
+    library = rooms["library"]
+    zones["library"] = Rect(library.x + 1, library.y + 1, library.w - 2, library.h - 2)
+    zones["lounge"] = zones["library"]
+    zones["door"] = Rect(width - 1, height - 2, 1, 1)
+    c.put(width - 1, height - 2, " ")
+    c.text(library.x + 2, library.y + library.h - 2, "EXIT →")
     return OfficeMap(width, height, c.rows(), zones, desks, seats)
-
 
 def _compact(width: int, height: int, lead: str | None, workers: list[str]) -> OfficeMap:
     """Small screens: name tags instead of boxed desks, no board."""
