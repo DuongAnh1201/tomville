@@ -12,7 +12,8 @@ from rich.text import Text
 
 from tomville.core import docs
 from tomville.core.events import EventReader
-from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event
+from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event, WorkCategory
+from tomville.core.presentation import agent_color_map
 from tomville.core.settings import load_settings
 from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
 
@@ -43,6 +44,22 @@ class TeamPanel(Static):
     def on_mount(self) -> None:
         self.border_title = "Team"
         self.update("No agents yet")
+
+    def set_agents(self, agents, colors, categories, pets=None) -> None:
+        if not agents:
+            self.update("No agents yet")
+            return
+        text = Text()
+        for index, agent in enumerate(agents.values()):
+            if index:
+                text.append("\n")
+            text.append(agent.name, style=colors.get(agent.name, "#F59E0B"))
+            text.append(f"  {agent.kind}  ")
+            pet = (pets or {}).get(agent.name)
+            category = pet.work_category if pet else categories.get(agent.name, WorkCategory.UNKNOWN)
+            text.append(category.value, style="dim")
+            text.append(f"  ·  {agent.status}", style="bold red" if agent.status.value == "blocked" else "dim")
+        self.update(text)
 
 
 class BoardPanel(VerticalScroll):
@@ -110,6 +127,22 @@ class AttentionPanel(Static):
 TimelinePanel = EventsPanel
 
 
+def timeline_line(record, colors: dict[str, str]) -> Text:
+    """Render an activity entry with identity and category on separate spans."""
+    text = Text(f"{record.time.astimezone():%H:%M:%S} ")
+    message = record.message
+    agent = record.agent
+    position = message.find(agent) if agent else -1
+    if position >= 0:
+        text.append(message[:position])
+        text.append(agent, style=colors.get(agent, "#F59E0B"))
+        text.append(message[position + len(agent):])
+    else:
+        text.append(message)
+    text.append(f"  ·  {record.work_category.value}", style="dim")
+    return text
+
+
 def make_world(settings, lead: str | None = None) -> World:
     """The world for the configured team shape. A pipeline has no boss unless one is set."""
     from tomville.core.shapes import PipelineShape
@@ -163,6 +196,7 @@ class TomvilleApp(App):
         self.attention_rules = AttentionRules()
         self.live = live
         self.world = make_world(self.settings, lead)
+        self._sync_agent_presentation()
         self.sprites = sprites or Sprites.from_settings(self.settings)
         self.fps = fps if fps is not None else getattr(self.settings, "fps", DEFAULT_FPS)
         self._sidebar_visible: bool | None = None  # None follows available space
@@ -187,7 +221,7 @@ class TomvilleApp(App):
         self.attention_rules.restore(records)
         timeline = self.query_one(TimelinePanel)
         for record in records:
-            timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
+            timeline.write(timeline_line(record, self.world.agent_colors))
         if not records:
             timeline.write("Office open. Waiting for agents…")
         self._show_attention()
@@ -303,6 +337,7 @@ class TomvilleApp(App):
 
     def load_snapshot(self, agents, cards) -> None:
         """The reader's first state: pets and cards appear in place, with no handovers."""
+        self._sync_agent_presentation(agents)
         self.world.load(agents, cards)
         self._show_state()
 
@@ -332,10 +367,14 @@ class TomvilleApp(App):
             message = event.message
         else:
             return
+        current_agents = list(self.reader.agents.values())
+        if isinstance(event, AgentAppeared) and all(agent.name != event.agent.name for agent in current_agents):
+            current_agents.append(event.agent)
+        self._sync_agent_presentation(current_agents)
         agent_categories = {
-            name: spec.work_category
-            for name, spec in getattr(self.reader.settings, "agents", {}).items()
-            if spec.work_category is not None
+            name: pet.work_category
+            for name, pet in self.world.pets.items()
+            if pet.work_category is not WorkCategory.UNKNOWN
         }
         record = normalize(
             event,
@@ -346,14 +385,15 @@ class TomvilleApp(App):
         self.timeline.append(record)
         resolved = self.attention_rules.apply(record)
         timeline = self.query_one(TimelinePanel)
-        timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
+        timeline.write(timeline_line(record, self.world.agent_colors))
         if resolved and record.type.value != "resolved":
             for item in resolved:
                 resolution = resolution_record(item, record)
                 self.timeline.append(resolution)
                 self.attention_rules.apply(resolution)
-                timeline.write(Text(f"{resolution.time.astimezone():%H:%M:%S} {resolution.message}"))
+                timeline.write(timeline_line(resolution, self.world.agent_colors))
         self.world.apply(event)
+        self._sync_agent_presentation()
         self._show_attention()
         self._show_state()
 
@@ -363,10 +403,44 @@ class TomvilleApp(App):
         self.query_one(AttentionPanel).set_items(items)
 
     def _show_state(self) -> None:
-        self.query_one(TeamPanel).update(Text("\n".join(f"{a.name}  {a.kind}  {a.status}" for a in self.reader.agents.values()) or "No agents yet"))
+        colors = self.world.agent_colors
+        categories = self.world.agent_categories
+        self.query_one(TeamPanel).set_agents(self.reader.agents, colors, categories, self.world.pets)
         board = self.query_one(BoardPanel)
         board.border_title = f"Board · {self.reader.settings.check_seconds:g} s"
-        text = "\n".join(f"{c.id} {c.column} {c.title}" + (f" ({c.agent})" if c.agent else "") for c in sorted(self.reader.cards.values(), key=lambda c: list(Column).index(c.column))) or "No cards yet"
+        text = Text()
+        cards = sorted(self.reader.cards.values(), key=lambda c: list(Column).index(c.column))
+        for index, card in enumerate(cards):
+            if index:
+                text.append("\n")
+            text.append(f"{card.id} {card.column.value} {card.title}")
+            if card.agent:
+                text.append("  ·  ")
+                text.append(card.agent, style=colors.get(card.agent, "#F59E0B"))
+            category = card.work_category or categories.get(card.agent or "", WorkCategory.UNKNOWN)
+            text.append(f"  ·  {category.value}", style="dim")
+            agent = self.reader.agents.get(card.agent or "")
+            status = agent.status.value if agent else ("unassigned" if not card.agent else "offline")
+            text.append(f"  ·  {status}", style="bold red" if status == "blocked" else "dim")
+        if not cards:
+            text = Text("No cards yet")
         if self.reader.offline_since:
-            text = f"offline since {self.reader.offline_since:%H:%M:%S} UTC\n" + text
-        board.update(Text(text))
+            text = Text(f"offline since {self.reader.offline_since:%H:%M:%S} UTC\n") + text
+        board.update(text)
+
+    def _sync_agent_presentation(self, agents=None) -> None:
+        """Share one persistent color/category map across the office and panels."""
+        configured = getattr(self.settings, "agents", {}) or {}
+        names = set(configured)
+        names.update(agent.name for agent in (agents if agents is not None else self.reader.agents.values()))
+        configured_colors = {name: spec.color for name, spec in configured.items() if getattr(spec, "color", "")}
+        configured_colors.update({
+            name: color for name, color in self.world.agent_colors.items()
+            if name in names and name not in configured_colors
+        })
+        categories = {
+            name: spec.work_category
+            for name, spec in configured.items()
+            if getattr(spec, "work_category", None) is not None
+        }
+        self.world.set_agent_presentation(agent_color_map(names, configured_colors), categories)

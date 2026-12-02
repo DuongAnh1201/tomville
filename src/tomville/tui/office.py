@@ -7,20 +7,13 @@ from rich.text import Text
 from textual.widget import Widget
 
 from tomville.core.models import Status
+from tomville.core.presentation import agent_color_map
 from tomville.core.shapes import OfficeMap
 from tomville.core.sprites import Sprites
 from tomville.core.world import World
 
 ANIM_HZ = 4  # sprite frames per second, whatever the frame rate
-STATUS_STYLE = {
-    Status.WORKING: "bold green",
-    Status.BLOCKED: "bold red",
-    Status.DONE: "bold cyan",
-    Status.IDLE: "bold yellow",
-    Status.UNKNOWN: "bold magenta",
-}
 BUBBLE_STYLE = "black on white"
-CARD_COLORS = ("cyan", "magenta", "yellow", "green", "blue", "red")  # by the agent's place in the team
 PARCEL_STYLE = "bold white on blue"
 
 
@@ -78,17 +71,20 @@ class OfficeView(Widget):
             text = f"[{label}]"
             put(x - cell_len(text) // 2, y, text, PARCEL_STYLE)
         team = list(self.world.pets)
+        colors = agent_color_map(team, self.world.agent_colors)
         for x, y, text, agent in self.world.board_cells():
-            color = CARD_COLORS[team.index(agent) % len(CARD_COLORS)] if agent in team else "white"
-            put(x, y, text, f"bold {color}" if agent else "dim")
+            put(x, y, text, f"bold {colors.get(agent, 'white')}" if agent else "dim")
         apps = self.world.appearances()
         for a in apps:
-            style = STATUS_STYLE[a.status]
+            style = colors.get(a.name, "#F59E0B")
             frames = self.sprites.frames(a.name, a.kind)
             moving = a.moving or a.status is Status.WORKING
             frame = frames[int(self.world.time * ANIM_HZ) % len(frames)] if moving else frames[0]
             put(a.x, a.y, frame, style)
-            put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, "dim" if a.status is not Status.BLOCKED else style)
+            label_style = f"bold {style}"
+            if a.status is Status.BLOCKED:
+                label_style += " underline"
+            put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, label_style)
         for a in apps:
             rect = self.world.bubble_rect(a.name)
             if rect is not None:

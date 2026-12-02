@@ -85,9 +85,49 @@ def test_f_cycles_frame_rate_and_events_reach_the_world(tmp_path):
             fps = app.fps
             app.handle_event(AgentAppeared(Agent("codex1", "codex", Status.WORKING, "w1:p1")))
             await pilot.pause(0.5)
-            return fps, "codex1" in app.world.pets, "codex1 appeared" in str(app.query_one("EventsPanel").lines)
+            return fps, "codex1" in app.world.pets, any("codex1 appeared" in line.text for line in app.query_one("EventsPanel").lines)
 
     assert asyncio.run(run()) == (15, True, True)
+
+
+def test_agent_colors_categories_status_and_activity_are_rendered_separately(tmp_path):
+    from tomville.core.models import Agent, Card, Column, ReportedEvent, Status, TimelineType, WorkCategory
+    from tomville.core.settings import AgentSpec, OfficeSettings
+    from tomville.core.timeline import normalize
+    from tomville.tui.app import BoardPanel, TeamPanel, timeline_line
+
+    async def run():
+        settings = OfficeSettings(
+            agents={"coder": AgentSpec("coder", "codex", color="#123ABC", work_category=WorkCategory.DEVELOPMENT)},
+        )
+        app = TomvilleApp(project=tmp_path, settings=settings, live=False)
+        async with app.run_test(size=(140, 40)):
+            agent = Agent("coder", "codex", Status.BLOCKED, "w1:p1")
+            card = Card("T42", "ship feature", Column.DOING, "coder", work_category=WorkCategory.TESTING)
+            app.reader.agents = {agent.name: agent}
+            app.reader.cards = {card.id: card}
+            app.world.load([agent], [card])
+            app._show_state()
+            team = app.query_one(TeamPanel).render()
+            board = app.query_one(BoardPanel).query_one("Static").render()
+            record = normalize(
+                ReportedEvent("herdr", TimelineType.STATUS_CHANGED, "coder is blocked", agent="coder", work_category=WorkCategory.BLOCKED),
+                app.reader.agents,
+            )
+            activity = timeline_line(record, app.world.agent_colors)
+            office = app.query_one(OfficeView)
+            app.world.resize(140, 40)
+            appearance = next(item for item in app.world.appearances() if item.name == "coder")
+            sprite_overlay = next(row for row in office._overlays()[appearance.y] if row[1] in office.sprites.frames("coder", "codex"))
+            assert app.world.agent_colors["coder"] == "#123ABC"
+            assert team.spans and team.spans[0].style
+            assert "testing" in team.plain and "blocked" in team.plain
+            assert "testing" in board.plain and "blocked" in board.plain and "coder" in board.plain
+            assert any("#123ABC" in str(span.style) for span in activity.spans)
+            assert "blocked" in activity.plain
+            assert "#123ABC" in sprite_overlay[2]
+
+    asyncio.run(run())
 
 
 def test_start_up_snapshot_places_pets_without_handover(tmp_path, monkeypatch):
