@@ -15,6 +15,16 @@ from tomville.core.world import World
 ANIM_HZ = 4  # sprite frames per second, whatever the frame rate
 BUBBLE_STYLE = "black on white"
 PARCEL_STYLE = "bold white on blue"
+ROLE_LABELS = {
+    "planning": "PLANNER",
+    "development": "CODER",
+    "research": "RESEARCHER",
+    "review": "REVIEWER",
+    "testing": "TESTER",
+    "documentation": "WRITER",
+    "deployment": "DEPLOYER",
+    "coordination": "COORDINATOR",
+}
 
 
 class OfficeView(Widget):
@@ -103,14 +113,25 @@ class OfficeView(Widget):
         apps = self.world.appearances()
         for a in apps:
             style = colors.get(a.name, "#F59E0B")
-            frames = self.sprites.frames(a.name, a.kind)
-            moving = a.moving or a.status is Status.WORKING
-            frame = frames[int(self.world.time * ANIM_HZ) % len(frames)] if moving else frames[0]
-            put(a.x, a.y, frame, style)
-            label_style = f"bold {style}"
-            if a.status is Status.BLOCKED:
-                label_style += " underline"
-            put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, label_style)
+            if self.sprites.style == "blocks":
+                # The coloured cell background and two dark dots make a compact
+                # pixel-agent face that stays exactly two terminal cells wide.
+                put(a.x, a.y, "▪▪", f"black on {style}")
+                category = self.world.pets[a.name].work_category.value
+                role = ROLE_LABELS.get(category, a.kind.upper())
+                role_y = a.y - 1 if a.y > 1 else a.y + 1
+                put(a.x, role_y, role, f"bold {style}")
+                if a.mark:
+                    put(a.x + len(role) + 1, role_y, a.mark, f"bold {style}")
+            else:
+                frames = self.sprites.frames(a.name, a.kind)
+                moving = a.moving or a.status is Status.WORKING
+                frame = frames[int(self.world.time * ANIM_HZ) % len(frames)] if moving else frames[0]
+                put(a.x, a.y, frame, style)
+                label_style = f"bold {style}"
+                if a.status is Status.BLOCKED:
+                    label_style += " underline"
+                put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, label_style)
         for a in apps:
             rect = self.world.bubble_rect(a.name)
             if rect is not None:

@@ -67,6 +67,27 @@ def test_office_header_menu_button_opens_workspace_menu(tmp_path):
     asyncio.run(run())
 
 
+def test_command_bar_buttons_are_clickable(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False, fps=10)
+        async with app.run_test(size=(140, 40)) as pilot:
+            sidebar = app.query_one("#sidebar")
+            shown = sidebar.display
+            await pilot.click("#command-sidebar")
+            assert sidebar.display != shown
+            await pilot.click("#command-fps")
+            assert app.fps == 15
+            await pilot.click("#command-style")
+            assert app.sprites.style == "ascii"
+            await pilot.click("#command-menu")
+            assert isinstance(app.screen, MenuScreen)
+            await pilot.press("escape")
+            await pilot.click("#command-help")
+            assert isinstance(app.screen, HelpScreen)
+
+    asyncio.run(run())
+
+
 def test_menu_button_does_not_stack_modal_screens(tmp_path):
     async def run():
         app = TomvilleApp(project=tmp_path, live=False)
@@ -81,7 +102,7 @@ def test_menu_button_does_not_stack_modal_screens(tmp_path):
     asyncio.run(run())
 
 
-def test_options_blocks_style_uses_ascii_fallback_without_freezing(tmp_path):
+def test_options_blocks_style_renders_without_freezing(tmp_path):
     async def run():
         app = TomvilleApp(project=tmp_path, live=False)
         async with app.run_test(size=(140, 40)) as pilot:
@@ -89,7 +110,7 @@ def test_options_blocks_style_uses_ascii_fallback_without_freezing(tmp_path):
             await pilot.press("enter")
             await pilot.press("tab", "right", "right")
             assert app.settings.style == "blocks"
-            assert app.sprites.style == "ascii"
+            assert app.sprites.style == "blocks"
             await pilot.press("escape", "escape")
             assert not isinstance(app.screen, OptionsScreen)
 

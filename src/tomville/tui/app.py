@@ -21,7 +21,7 @@ from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Button, Footer, RichLog, Static
+from textual.widgets import Button, RichLog, Static
 
 from tomville.core.sprites import Sprites
 from tomville.core.world import World
@@ -124,7 +124,7 @@ class OptionsScreen(ModalScreen):
     descriptions = {
         "theme": "Choose the terminal colour treatment for this Tomville preview.",
         "layout": "Auto follows terminal size. Landscape keeps the office beside the activity panels.",
-        "style": "Choose agent sprite presentation. Blocks currently uses the safe ASCII preview.",
+        "style": "Choose agent presentation. Blocks uses coloured pixel agents with role labels.",
         "fps": "Controls Office animation smoothness. Higher values use more terminal rendering work.",
         "board": "How often Tomville checks the configured board source. Press R to request one now.",
     }
@@ -212,15 +212,9 @@ class OptionsScreen(ModalScreen):
             self.app.reader.board_wake.set()
             self.app.query_one(BoardPanel).border_title = f"Board · {value:g} s"
         elif key == "style":
-            # "blocks" is a preview option until block sprites exist. Sprites
-            # deliberately falls back to ASCII, so never wait for a style that
-            # cycle_style() cannot produce; that would freeze the UI.
-            rendered_style = "ascii" if value == "blocks" else value
-            while self.app.sprites.style != rendered_style:
+            while self.app.sprites.style != value:
                 self.app.sprites.cycle_style()
             self.app.settings.style = value
-            if value == "blocks":
-                self.app.notify("Block sprites preview as ASCII for now", title="Sprite style", timeout=2)
         else:
             setattr(self.app.settings, key, value)
             if key == "theme":
@@ -425,16 +419,32 @@ class MenuButton(Button):
     should behave like a menu bar: open as soon as it is pressed.
     """
 
+    # The workspace-wide Enter binding must remain available as soon as the
+    # office opens. Header controls are pointer controls, not tab stops.
+    can_focus = False
+
     def on_mouse_down(self, event) -> None:
         if event.button == 1:
             self.app.action_menu()
             event.stop()
 
 
+class CommandButton(Button):
+    """A pointer-only shortcut shown in the command bar.
+
+    Making these buttons non-focusable prevents them from swallowing global
+    keyboard bindings such as Enter, which opens the selected attention pane.
+    """
+
+    can_focus = False
+
+
 class TomvilleApp(App):
     CSS = """
     #office-header { height: 1; layout: horizontal; background: $surface; }
     #office-title { width: 1fr; content-align: center middle; text-style: bold; }
+    #command-bar { height: 1; layout: horizontal; background: $surface; }
+    #command-bar Button { width: auto; min-width: 0; height: 1; padding: 0 1; border: none; }
     #main { layout: horizontal; }
     #sidebar { width: 36; }
     #office-options {
@@ -501,7 +511,15 @@ class TomvilleApp(App):
                 yield TeamPanel()
                 yield BoardPanel()
                 yield TimelinePanel()
-        yield Footer()
+        with Horizontal(id="command-bar"):
+            yield CommandButton("m Menu", id="command-menu")
+            yield CommandButton("t Sidebar", id="command-sidebar")
+            yield CommandButton("g Board interval", id="command-board")
+            yield CommandButton("↵ Open attention", id="command-attention")
+            yield CommandButton("q Quit", id="command-quit")
+            yield CommandButton("f FPS", id="command-fps")
+            yield CommandButton("s Style", id="command-style")
+            yield CommandButton("? Help", id="command-help")
 
     def on_mount(self) -> None:
         try:
@@ -567,10 +585,25 @@ class TomvilleApp(App):
         self.push_screen(MenuScreen())
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        """Open the full workspace menu from the visible Office header control."""
+        """Route every visible workspace control to the matching action."""
         if event.button.id == "office-options":
             event.stop()
             self.action_menu()
+            return
+        commands = {
+            "command-menu": self.action_menu,
+            "command-sidebar": self.action_toggle_sidebar,
+            "command-board": self.action_board_interval,
+            "command-attention": self.action_open_attention,
+            "command-quit": self.exit,
+            "command-fps": self.action_cycle_fps,
+            "command-style": self.action_cycle_style,
+            "command-help": self.action_help,
+        }
+        command = commands.get(event.button.id)
+        if command is not None:
+            event.stop()
+            command()
 
     def on_unmount(self) -> None:
         if self._frame_timer is not None:

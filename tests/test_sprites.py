@@ -58,10 +58,10 @@ def test_pet_override_and_unknown_pet():
         Sprites("neon")
 
 
-def test_blocks_falls_back_to_ascii_with_one_notice():
+def test_blocks_style_is_available_without_fallback():
     s = Sprites("blocks")
-    assert s.style == "ascii"
-    assert s.take_notes() == ["Block pixels arrive in M12; using ASCII sprites"]
+    assert s.style == "blocks"
+    assert s.frames("claude", "claude") == load_frames("cat", "blocks")
     assert s.take_notes() == []
 
 
@@ -72,10 +72,11 @@ def test_from_settings():
     assert s.style == "ascii" and s.pet_for("codex1", "codex") == "sheep"
 
 
-def test_style_cycles_between_emoji_and_ascii():
+def test_style_cycles_between_emoji_ascii_and_blocks():
     s = Sprites()
     assert s.style == "emoji"
     assert s.cycle_style() == "ascii"
+    assert s.cycle_style() == "blocks"
     assert s.cycle_style() == "emoji"
     assert s.frames("claude", "claude") == load_frames("cat", "emoji")
 
