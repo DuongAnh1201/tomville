@@ -191,8 +191,15 @@ def test_live_panels_with_offline_sources(tmp_path, monkeypatch):
             await pilot.pause(.1)
             assert 'blocked' in str(app.query_one(TeamPanel).render())
             path.unlink()
-            await pilot.pause(.1)
-            assert 'offline since' in str(app.query_one(BoardPanel).query_one('Static').render())
+            # Board polling and Textual refreshes run on separate schedules;
+            # wait for the visible offline state instead of assuming one fixed
+            # 100ms delay is sufficient on every CI runner.
+            for _ in range(20):
+                board_text = str(app.query_one(BoardPanel).query_one('Static').render())
+                if 'offline since' in board_text:
+                    break
+                await pilot.pause(.05)
+            assert 'offline since' in board_text
             assert 'T1' in str(app.query_one(BoardPanel).query_one('Static').render())
             await pilot.press('g')
             assert app.reader.settings.check_seconds == 120
