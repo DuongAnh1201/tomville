@@ -342,7 +342,7 @@ src/tomville/data/sprites/
 `~/.config/tomville/settings.toml`:
 
 ```toml
-fps = 10
+fps = 30
 style = "emoji"          # emoji | ascii | blocks
 idle_sleep_seconds = 60
 poll_seconds = 1
@@ -368,9 +368,17 @@ Colours and your own pet designs are covered in [Custom pets and colours](#custo
 | `F` | Cycle frame rate |
 | `S` | Cycle sprite style |
 | `B` | Show the board full-screen |
-| `T` | Cycle colour themes |
+| `M` | Open the workspace menu: Options, Help, or Quit |
+| `↑` / `↓`, `Enter` | Select and open a menu item |
+| `←` / `→` | Change the highlighted runtime option |
+| `Esc` | Close the menu, Options, or Help overlay |
+| `T` | Show or hide the sidebar |
 | `G` | Cycle how often the GitHub board is checked (15/30/60/120 s) |
-| `?` | Help |
+| `?` | Open the Help overlay |
+
+The Options overlay is a safe live preview: it can change theme, layout, sprite
+style, frame rate, and board refresh timing for the current session. Use
+`tmv config` to make a setting permanent.
 
 v1 only watches. Approvals still happen in the agent's own pane: the blocked pet tells you where to go, and `Enter` takes you there. Sending prompts from the app comes later (see [Later](#later-any-phase)).
 
@@ -586,6 +594,23 @@ uv tool install git+https://github.com/DuongAnh1201/tomville
 While the repo is private, this works only where `gh` is logged in with access, as on the development tablet.
 
 ## CLI
+
+### Local UI development
+
+Run a preview from the checkout you are editing, rather than from a globally
+installed `tmv`:
+
+```bash
+cd /path/to/tomville
+uv run tmv dev --demo
+```
+
+`tmv dev` prepends the checkout's `src/` directory to `PYTHONPATH`, prints the
+absolute project path and active branch, and restarts exactly one foreground
+preview whenever a Python file in `src/` changes. `--demo` is offline and never
+starts herdr; omit it only when running inside the lead's real herdr session.
+Press `Ctrl-C` once to stop both the supervisor and preview. The Textual title
+bar also identifies the project and branch, so a stale checkout is visible.
 
 `tomville` works like `claude` and `codex`: run it bare for the interactive app, add options to change how it runs, or use a command for a one-shot job that prints and exits. The installer also adds a short alias, `tmv`.
 

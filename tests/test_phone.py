@@ -88,7 +88,8 @@ def test_the_events_panel_shows_the_phone(tmp_path):
             await pilot.pause()
             app.handle_event(sent("tom", "codex1", "run the tests", "telegram"))
             app.handle_event(sent("claude", "tom", "<i>all green</i>", "telegram"))
-            return str(app.query_one(EventsPanel).lines)
+            return ["".join(segment.text for segment in line._segments) for line in app.query_one(EventsPanel).lines]
 
     lines = asyncio.run(run())
-    assert "📱 tom → codex1: run the tests" in lines and "📱 claude → tom: all green" in lines
+    assert any("📱 tom → codex1: run the tests" in line for line in lines)
+    assert any("📱 claude → tom: all green" in line for line in lines)

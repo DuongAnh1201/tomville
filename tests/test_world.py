@@ -9,6 +9,7 @@ from tomville.core.models import (
     CardChanged,
     Column,
     Status,
+    WorkCategory,
 )
 from tomville.core.shapes.base import Canvas, OfficeMap, Rect
 from tomville.core.world import BUBBLE_SECONDS, SLEEP_AFTER, WALK_SPEED, World
@@ -23,6 +24,20 @@ def make(*agents, w=128, h=30):
     world.resize(w, h)
     world.load(list(agents), [])
     return world
+
+
+def test_work_category_routes_agents_to_matching_semantic_rooms():
+    world = make(agent("researcher", Status.WORKING), agent("reviewer", Status.WORKING))
+    world.office.zones["library"] = Rect(10, 10, 12, 4)
+    world.office.zones["review"] = Rect(30, 20, 12, 3)
+    world.set_agent_presentation(
+        {"researcher": "#123ABC", "reviewer": "#A855F7"},
+        {"researcher": WorkCategory.RESEARCH, "reviewer": WorkCategory.REVIEW},
+    )
+    assert world._zone_of(world.pets["researcher"]) == "library"
+    assert world._home(world.pets["researcher"]) == (11, 10)
+    assert world._zone_of(world.pets["reviewer"]) == "review"
+    assert world.agent_colors["researcher"] == "#123ABC"
 
 
 def run(world, seconds, dt=0.1, watch=None):
