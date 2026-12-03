@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import importlib
 import json
 import os
@@ -69,6 +70,9 @@ def build_parser():
     send.add_argument('text', nargs='+', help='the prompt')
     send.add_argument('--wait', action='store_true', help='wait until the agent settles (passed to herdr)')
     send.add_argument('--timeout', type=int, metavar='MS', help='give up after MS milliseconds (passed to herdr)')
+    dev = commands.add_parser('dev', help='run the current source checkout and restart the preview after Python edits')
+    common_options(dev)
+    dev.add_argument('--restart-seconds', type=float, default=0.5, metavar='SEC', help='file polling interval (default: 0.5)')
     telegram = commands.add_parser('telegram', help='optional phone chat for this ville')
     common_options(telegram)
     telegram.add_argument('telegram_command', choices=('setup', 'run', 'status', 'pause', 'resume', 'off'))
@@ -279,12 +283,19 @@ def config_command(args):
 
 def status_command(args, project, settings):
     from tomville.core.status import snapshot, format_status
+    from tomville.core.coordination import roster
 
     if args.watch is not None and not 0 < args.watch < float('inf'):
         raise ValueError('--watch interval must be positive and finite')
     reader = EventReader(project, settings)
     while True:
         data = snapshot(reader, project, settings, args.agent)
+        try:
+            rows = roster(project, settings, reader.cards.values()) if (not settings.demo and settings.agents) else []
+            data['roster'] = [row for row in rows if args.agent is None or row['name'] == args.agent]
+        except OSError as exc:
+            data['roster'] = []
+            data['errors'].append(str(exc))
         output(data, args, format_status(data, settings))
         if args.watch is None:
             return int(bool(data['errors']))
@@ -316,6 +327,60 @@ def task_command(args, project, settings):
         result = tasks.move(args.number, args.column)
     output({'result': result}, args, result)
     return 0
+
+
+def source_branch(project: Path) -> str:
+    try:
+        result = subprocess.run(['git', '-C', str(project), 'branch', '--show-current'], capture_output=True, text=True, timeout=5)
+        return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else 'detached'
+    except (OSError, subprocess.SubprocessError):
+        return 'unknown'
+
+
+def source_mtime(project: Path) -> float:
+    return max((path.stat().st_mtime for path in (project / 'src').rglob('*.py')), default=0.0)
+
+
+def dev_command(args, project) -> int:
+    """A foreground, source-tree preview supervisor with one child at a time."""
+    if args.restart_seconds <= 0:
+        raise ValueError('--restart-seconds must be positive')
+    env = os.environ.copy()
+    src = str(project / 'src')
+    env['PYTHONPATH'] = src + (os.pathsep + env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+    command = [sys.executable, '-m', 'tomville.cli', '-C', str(project)]
+    if getattr(args, 'demo', False):
+        command.append('--demo')
+    print(f'Local preview · {project} · {source_branch(project)}', file=sys.stderr, flush=True)
+    print('Watching src/**/*.py; save a file to restart. Press Ctrl-C once to stop.', file=sys.stderr, flush=True)
+    process = None
+    seen = source_mtime(project)
+    try:
+        while True:
+            if process is None or process.poll() is not None:
+                process = subprocess.Popen(command, cwd=project, env=env)
+            time.sleep(args.restart_seconds)
+            changed = source_mtime(project)
+            if changed > seen:
+                seen = changed
+                print('Source changed; restarting local preview…', file=sys.stderr, flush=True)
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+                process = None
+    except KeyboardInterrupt:
+        return 0
+    finally:
+        if process is not None and process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
 
 
 def prompt(question, default):
@@ -525,9 +590,23 @@ def main(argv=None):
             return setup_command(args, project, settings)
         if args.command == 'send':
             from tomville.core.messages import repo_root, send
-            result = send(repo_root(project), args.agent, ' '.join(args.text), args.wait, args.timeout)
+            root = repo_root(project)
+            if settings.demo:
+                from tomville.core.models import Message
+                from tomville.core.messages import append
+                append(root, Message(datetime.now().astimezone(), 'demo', args.agent, ' '.join(args.text), 'demo'))
+                result = 'demo message recorded locally'
+            else:
+                if getattr(settings, 'agents', {}):
+                    from tomville.core.coordination import recipient
+                    target = recipient(root, settings, args.agent)
+                    result = send(root, args.agent, ' '.join(args.text), args.wait, args.timeout, target=target['pane_id'])
+                else:
+                    result = send(root, args.agent, ' '.join(args.text), args.wait, args.timeout)
             output({'sent': args.agent, 'herdr': result}, args, f'sent to {args.agent}')
             return 0
+        if args.command == 'dev':
+            return dev_command(args, project)
         if (args.command is None and not settings.demo
                 and sys.stdin.isatty() and sys.stdout.isatty()
                 and offer_new(args, project, settings)):

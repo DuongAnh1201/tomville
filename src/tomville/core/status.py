@@ -3,11 +3,26 @@ import asyncio
 from dataclasses import asdict
 
 from tomville.core.events import agent_list
-from tomville.core.models import Agent, Card, Column, Status
+from tomville.core.models import Agent, Card, Column, Status, WorkCategory
 
 
 def demo_data():
-    return ([Agent('claude', 'claude', Status.WORKING, 'demo:1'), Agent('codex1', 'codex', Status.BLOCKED, 'demo:2'), Agent('codex2', 'codex', Status.IDLE, 'demo:3')], [Card('T1', 'Add login form', Column.DOING, 'codex1'), Card('T2', 'Review tests', Column.REVIEW, 'claude'), Card('T3', 'Write docs', Column.TODO)])
+    """A presentation-rich team used by ``tmv --demo``.
+
+    Categories are deliberately explicit: demo mode must exercise the same
+    identity colour, activity, board, and office-routing paths as a real team.
+    """
+    agents = [
+        Agent('claude', 'claude', Status.WORKING, 'demo:1'),
+        Agent('codex1', 'codex', Status.BLOCKED, 'demo:2'),
+        Agent('codex2', 'codex', Status.WORKING, 'demo:3'),
+    ]
+    cards = [
+        Card('T1', 'Add login form', Column.DOING, 'codex1', work_category=WorkCategory.DEVELOPMENT),
+        Card('T2', 'Review tests', Column.REVIEW, 'claude', work_category=WorkCategory.REVIEW),
+        Card('T3', 'Write docs', Column.TODO, 'codex2', work_category=WorkCategory.RESEARCH),
+    ]
+    return agents, cards
 
 
 def snapshot(reader, project, settings, agent=None):
@@ -32,10 +47,16 @@ def snapshot(reader, project, settings, agent=None):
 
 def format_status(data, settings):
     lines = [f"{data['project']} · {len(data['agents'])} agents · {len(data['cards'])} tasks"]
-    for a in data['agents']:
-        role = a['role']
-        tasks = ' · '.join(f"{c['id']} {c['title']}" for c in data['cards'] if c['agent'] == a['name'] and c['column'] != 'done')
-        lines.append(f"  {a['name']}  {role}  {a['status']}  {tasks}".rstrip() + (' ← needs approval' if a['status'] == 'blocked' else ''))
+    roster = data.get('roster', [])
+    if not roster:
+        for a in data['agents']:
+            role = a['role']
+            tasks = ' · '.join(f"{c['id']} {c['title']}" for c in data['cards'] if c['agent'] == a['name'] and c['column'] != 'done')
+            lines.append(f"  {a['name']}  {role}  {a['status']}  {tasks}".rstrip() + (' ← needs approval' if a['status'] == 'blocked' else ''))
+    for agent in roster:
+        assignment = ', '.join(agent['assignments']) or 'no active task'
+        location = ' · '.join(part for part in (agent.get('branch'), agent.get('worktree')) if part)
+        lines.append(f"  {agent['name']}  {agent['availability']}  {agent['status']}  {assignment}" + (f" · {location}" if location else '') + (f" · {agent['detail']}" if agent.get('detail') else ''))
     lines.append(' · '.join(f'{key.title()} {value}' for key, value in data['columns'].items()))
     lines.extend(data['errors'])
     return '\n'.join(lines)

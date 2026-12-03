@@ -318,7 +318,7 @@ class World:
         """Keep each pet's category aligned with its active task or configured default."""
         for name, pet in self.pets.items():
             task = next((card for card in self.cards.values()
-                         if card.agent == name and card.column is Column.DOING
+                         if card.agent == name and card.column in {Column.DOING, Column.REVIEW}
                          and card.work_category is not None), None)
             category = task.work_category if task else self.agent_categories.get(name, WorkCategory.UNKNOWN)
             if pet.work_category != category:

@@ -105,7 +105,7 @@ def telegram_settings(table):
 class OfficeSettings(ReaderSettings):
     name: str = ''
     watch: bool = False
-    fps: int = 10
+    fps: int = 30
     style: str = 'emoji'
     theme: str = 'night'
     layout: str = 'auto'
@@ -130,7 +130,7 @@ class OfficeSettings(ReaderSettings):
         self.telegram = telegram_settings(self.telegram or {})
         if isinstance(self.start_timeout, bool) or not 0 < self.start_timeout <= 300:
             raise ValueError('start_timeout must be between 0 and 300 seconds')
-        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline')}.items():
+        for key, choices in {'fps': (5, 10, 15, 30, 60), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline')}.items():
             if getattr(self, key) not in choices:
                 raise ValueError(f'{key} must be one of {choices}')
         if isinstance(self.fps, bool) or not isinstance(self.fps, int):
@@ -185,7 +185,7 @@ def settings_from_data(data):
     return OfficeSettings(
         name=data.get('name', ''), watch=board.get('watch', False), source=board.get('source', 'github'), repo=board.get('repo', ''),
         check_seconds=float(board.get('check_seconds', 60)), poll_seconds=float(data.get('poll_seconds', 1)),
-        fps=data.get('fps', 10), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
+        fps=data.get('fps', 30), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
         layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),

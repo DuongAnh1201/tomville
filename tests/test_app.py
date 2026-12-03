@@ -1,10 +1,11 @@
 import asyncio
 
 import pytest
+from textual.widgets import Button
 
 from tomville import __version__
 from tomville.cli import main
-from tomville.tui.app import TomvilleApp
+from tomville.tui.app import HelpScreen, MenuScreen, OptionsScreen, TomvilleApp
 from tomville.tui.office import OfficeView
 
 
@@ -28,6 +29,110 @@ def test_office_opens_and_q_quits(tmp_path):
 
     app = asyncio.run(run())
     assert app.return_code == 0
+
+
+def test_menu_opens_options_and_applies_runtime_values(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m")
+            assert isinstance(app.screen, MenuScreen)
+            assert "TOMVILLE" in app.screen.query_one("#menu-title").render().plain
+            await pilot.press("enter")
+            assert isinstance(app.screen, OptionsScreen)
+            await pilot.press("tab", "down", "right")
+            assert app.fps == 60
+            await pilot.press("escape")
+            assert isinstance(app.screen, MenuScreen)
+            await pilot.press("escape")
+            assert not isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_office_header_menu_button_opens_workspace_menu(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            button = app.query_one("#office-options", Button)
+            assert button.label.plain == "Menu"
+            await pilot.click("#office-options")
+            assert isinstance(app.screen, MenuScreen)
+            assert app.screen.choices == ("Options", "Help", "Quit")
+            await pilot.press("enter")
+            assert isinstance(app.screen, OptionsScreen)
+            await pilot.press("escape")
+            assert isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_menu_button_does_not_stack_modal_screens(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            first_menu = app.screen
+            app.action_menu()  # the equivalent of a duplicate click or key event
+            assert app.screen is first_menu
+            await pilot.press("escape")
+            assert not isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_options_blocks_style_uses_ascii_fallback_without_freezing(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            await pilot.press("enter")
+            await pilot.press("tab", "right", "right")
+            assert app.settings.style == "blocks"
+            assert app.sprites.style == "ascii"
+            await pilot.press("escape", "escape")
+            assert not isinstance(app.screen, OptionsScreen)
+
+    asyncio.run(run())
+
+
+def test_options_green_screen_theme_uses_safe_dark_preview(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            await pilot.press("enter")
+            await pilot.press("right", "right")
+            assert app.settings.theme == "green-screen"
+            assert app.theme == "textual-dark"
+
+    asyncio.run(run())
+
+
+def test_menu_opens_help_and_help_can_close(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m", "down", "enter")
+            assert isinstance(app.screen, HelpScreen)
+            help_text = app.screen.query_one("#help-descriptions").render().plain
+            assert "Open or close the workspace menu" in help_text
+            assert "Quit Tomville" in help_text
+            await pilot.press("question_mark")
+            assert isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_menu_quit_exits_the_workspace(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m", "down", "down", "enter")
+            await pilot.pause()
+        return app.return_code
+
+    assert asyncio.run(run()) == 0
 
 
 def test_portrait_layout(tmp_path):
