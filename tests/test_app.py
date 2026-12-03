@@ -415,17 +415,28 @@ def test_layout_size_matrix_and_sidebar_toggle(tmp_path, size):
 
 def test_layout_resize_and_forced_orientation(tmp_path):
     from tomville.core.settings import OfficeSettings
+    from tomville.tui.office import OfficeView
 
     async def run():
         app = TomvilleApp(project=tmp_path, settings=OfficeSettings(), live=False)
         async with app.run_test(size=(80, 24)) as pilot:
             await pilot.pause()
+            office = app.query_one(OfficeView)
+            assert office.world.size == (office.size.width, office.size.height)
             assert not app.query_one('#main').has_class('portrait')
             await pilot.resize_terminal(50, 70)
+            await pilot.pause()
+            assert office.world.size == (office.size.width, office.size.height)
             assert app.query_one('#main').has_class('portrait')
             await pilot.resize_terminal(40, 16)
+            await pilot.pause()
+            assert office.world.size == (office.size.width, office.size.height)
             assert not app.query_one('#sidebar').display
             await pilot.resize_terminal(148, 44)
+            await pilot.pause()
+            # Mirrors closing a split pane: OfficeView regains its old width
+            # and its world map is rebuilt for that restored size immediately.
+            assert office.world.size == (office.size.width, office.size.height)
             assert app.query_one('#sidebar').display
             app.settings.layout = 'portrait'
             app._apply_layout(148, 44)

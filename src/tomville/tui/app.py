@@ -617,6 +617,18 @@ class TomvilleApp(App):
 
     def on_resize(self, event) -> None:
         self._apply_layout(event.size.width, event.size.height)
+        # A terminal pane split changes the available OfficeView dimensions.
+        # Textual may defer its next render until after the terminal has
+        # already finished closing the sibling pane, leaving the old room map
+        # visible for a frame (or indefinitely in still mode). Rebuild once
+        # layout has settled so closing a split immediately restores the
+        # original full-width office arrangement.
+        self.call_after_refresh(self._restore_office_layout)
+
+    def _restore_office_layout(self) -> None:
+        for office in self.query(OfficeView):
+            office.world.resize(office.size.width, office.size.height)
+            office.refresh()
 
     def _apply_layout(self, width: int, height: int) -> None:
         layout = getattr(self.settings, "layout", "auto")
