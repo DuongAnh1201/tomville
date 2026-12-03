@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from time import perf_counter
+
 from rich.cells import cell_len
 from rich.text import Text
 from textual.widget import Widget
@@ -13,6 +15,8 @@ from tomville.core.sprites import Sprites
 from tomville.core.world import World
 
 ANIM_HZ = 4  # sprite frames per second, whatever the frame rate
+MIN_RENDER_FPS = 5
+RENDER_BUDGET = 0.65  # keep roughly one third of the loop free for input
 BUBBLE_STYLE = "black on white"
 PARCEL_STYLE = "bold white on blue"
 ROLE_LABELS = {
@@ -39,32 +43,40 @@ class OfficeView(Widget):
         super().__init__(**kwargs)
         self.world = world or World()
         self.sprites = sprites or Sprites()
+        self._floor_key: tuple[int, int, int] | None = None
+        self._floor_rows: list[Text] = []
+        self._floor_cells: list[tuple[tuple[str, str], ...]] = []
+        self._last_animation_frame = -1
+        self._last_refresh_at = 0.0
+        self.last_render_seconds = 0.0
+        self._render_seconds_ema = 0.0
 
     @property
     def office(self) -> OfficeMap | None:
         return self.world.office
 
     def render(self) -> Text:
+        started = perf_counter()
         self.world.resize(self.size.width, self.size.height)
         office = self.world.office
         if office is None:
             return Text("")
+        self._cache_floor(office)
         overlays = self._overlays()
         out = Text(no_wrap=True, overflow="crop")
         for y, row in enumerate(office.rows):
             if y:
                 out.append("\n")
             if y not in overlays:
-                for x, ch in enumerate(row):
-                    out.append(ch, self._cell_style(x, y, ch))
+                out.append(self._floor_rows[y])
                 continue
-            cells: list[tuple[str, str]] = [(ch, self._cell_style(x, y, ch)) for x, ch in enumerate(row)]
+            cells = list(self._floor_cells[y])
             for x, s, style in overlays[y]:
                 for ch in s:
                     if 0 <= x < len(cells):
-                        cell_style = style or self._cell_style(x, y, ch)
+                        cell_style = style or cells[x][1]
                         if style and " on " not in style:
-                            cell_style = f"{style} on {self._cell_background(x, y)}"
+                            cell_style = f"{style} on {cells[x][1].rsplit(' on ', 1)[-1]}"
                         cells[x] = (ch, cell_style)
                     x += 1
                     if cell_len(ch) == 2 and 0 <= x < len(cells):
@@ -72,7 +84,61 @@ class OfficeView(Widget):
                         x += 1
             for ch, style in cells:
                 out.append(ch, style or None)
+        self.last_render_seconds = perf_counter() - started
+        self._render_seconds_ema = (
+            self.last_render_seconds
+            if self._render_seconds_ema == 0
+            else self._render_seconds_ema * 0.75 + self.last_render_seconds * 0.25
+        )
         return out
+
+    def _cache_floor(self, office: OfficeMap) -> None:
+        """Build the expensive static floor once for each office layout."""
+        key = (id(office), office.width, office.height)
+        if key == self._floor_key:
+            return
+        rows: list[Text] = []
+        cells_by_row: list[tuple[tuple[str, str], ...]] = []
+        for y, row in enumerate(office.rows):
+            cells = tuple((ch, self._cell_style(x, y, ch)) for x, ch in enumerate(row))
+            text = Text(no_wrap=True, overflow="crop")
+            for ch, style in cells:
+                text.append(ch, style)
+            rows.append(text)
+            cells_by_row.append(cells)
+        self._floor_key = key
+        self._floor_rows = rows
+        self._floor_cells = cells_by_row
+
+    def render_fps(self, requested_fps: int) -> int:
+        """Use recent render cost to leave time for input and Textual itself."""
+        if self._render_seconds_ema <= 0:
+            return requested_fps
+        sustainable = max(MIN_RENDER_FPS, int(RENDER_BUDGET / self._render_seconds_ema))
+        return min(requested_fps, sustainable)
+
+    def needs_refresh(self, requested_fps: int) -> bool:
+        """Refresh every movement frame, but animate stationary sprites at 4 Hz."""
+        moving = any(pet.path for pet in self.world.pets.values()) or any(
+            parcel.path for parcel in self.world.parcels.values()
+        )
+        animated = moving or any(
+            pet.bubbles or pet.status is Status.WORKING for pet in self.world.pets.values()
+        )
+        if not animated:
+            return False
+        target_fps = self.render_fps(requested_fps)
+        if not moving:
+            target_fps = min(target_fps, ANIM_HZ)
+        now = perf_counter()
+        if now - self._last_refresh_at < 1 / target_fps:
+            return False
+        frame = int(self.world.time * ANIM_HZ)
+        if not moving and frame == self._last_animation_frame:
+            return False
+        self._last_animation_frame = frame
+        self._last_refresh_at = now
+        return True
 
     def _cell_style(self, x: int, y: int, ch: str) -> str:
         """Paint the floor as a subtle grid with room fills and clear borders."""

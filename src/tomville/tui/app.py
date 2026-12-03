@@ -580,6 +580,8 @@ class TomvilleApp(App):
         # Modal menus do not need the animated office behind them. Avoiding
         # those full-screen refreshes keeps menu selection responsive on a
         # busy workspace or a smaller terminal.
+        if not self._screen_stack:
+            return
         if isinstance(self.screen, ModalScreen):
             self._last_frame = time.monotonic()
             return
@@ -588,7 +590,9 @@ class TomvilleApp(App):
         self._last_frame = now
         self._flush_notes()
         for view in self.query(OfficeView):  # none left while the app shuts down
-            view.refresh()
+            render_fps = self._effective_fps(view.size.width, view.size.height)
+            if view.needs_refresh(render_fps):
+                view.refresh()
 
     def _flush_notes(self) -> None:
         for note in self.sprites.take_notes():
@@ -720,6 +724,7 @@ class TomvilleApp(App):
         self._sync_agent_presentation(agents)
         self.world.load(agents, cards)
         self._show_state()
+        self._refresh_offices()
 
     def handle_event(self, event: Event) -> None:
         """Every event from the reader: the world moves pets, the panels show it."""
@@ -776,6 +781,12 @@ class TomvilleApp(App):
         self._sync_agent_presentation()
         self._show_attention()
         self._show_state()
+        self._refresh_offices()
+
+    def _refresh_offices(self) -> None:
+        """Paint data changes immediately; the frame loop handles animation."""
+        for office in self.query(OfficeView):
+            office.refresh()
 
     def _show_attention(self) -> None:
         items = self.attention_rules.ordered()
