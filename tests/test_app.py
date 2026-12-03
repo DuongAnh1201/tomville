@@ -9,6 +9,15 @@ from tomville.tui.app import HelpScreen, MenuScreen, OptionsScreen, TomvilleApp
 from tomville.tui.office import OfficeView
 
 
+def test_large_office_throttles_rendering_without_changing_selected_fps(tmp_path):
+    app = TomvilleApp(project=tmp_path, live=False, fps=60)
+
+    assert app._effective_fps(140, 40) == 60
+    assert app._effective_fps(200, 50) == 30
+    assert app._effective_fps(400, 50) == 20
+    assert app.fps == 60
+
+
 def test_version(capsys):
     with pytest.raises(SystemExit) as exit:
         main(["--version"])

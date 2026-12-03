@@ -35,6 +35,15 @@ MIN_SIDEBAR_HEIGHT = 18  # Attention 4 + Team 5 + Board 3 + Timeline 6 (includin
 FPS_CHOICES = (5, 10, 15, 30, 60)
 DEFAULT_FPS = 30
 MAX_DT = 0.5  # a stalled frame never makes pets jump across the office
+# Rendering every cell is the expensive part of the office. These caps keep
+# the Textual event loop free for input on high-resolution terminals.
+LARGE_OFFICE_CELLS = 8_000
+HUGE_OFFICE_CELLS = 20_000
+MAX_LARGE_RENDER_FPS = 30
+# Very large terminals still need headroom for pointer and keyboard events.
+# 20 fps is substantially smoother while avoiding the input starvation that a
+# full 60 fps redraw causes at this size.
+MAX_HUGE_RENDER_FPS = 20
 # Textual ships these two themes. The green-screen option keeps the dark base
 # until Tomville owns a dedicated palette, rather than requesting a missing
 # Textual theme and crashing the running workspace.
@@ -548,11 +557,24 @@ class TomvilleApp(App):
         if self.live:
             self.run_worker(self.reader.run(self.handle_event), name="live-data")
 
-    def _start_timer(self) -> None:
+    def _effective_fps(self, width: int, height: int) -> int:
+        """Return a responsive render rate for the current terminal area."""
+        cells = max(0, width) * max(0, height)
+        if cells >= HUGE_OFFICE_CELLS:
+            return min(self.fps, MAX_HUGE_RENDER_FPS)
+        if cells >= LARGE_OFFICE_CELLS:
+            return min(self.fps, MAX_LARGE_RENDER_FPS)
+        return self.fps
+
+    def _start_timer(self) -> int:
         if self._frame_timer is not None:
             self._frame_timer.stop()
         self._last_frame = time.monotonic()
-        self._frame_timer = self.set_interval(1 / self.fps, self._frame)
+        offices = list(self.query(OfficeView))
+        office = offices[0] if offices else None
+        render_fps = self._effective_fps(office.size.width, office.size.height) if office else self.fps
+        self._frame_timer = self.set_interval(1 / render_fps, self._frame)
+        return render_fps
 
     def _frame(self) -> None:
         # Modal menus do not need the animated office behind them. Avoiding
@@ -612,8 +634,9 @@ class TomvilleApp(App):
     def action_cycle_fps(self) -> None:
         i = FPS_CHOICES.index(self.fps) if self.fps in FPS_CHOICES else -1
         self.fps = FPS_CHOICES[(i + 1) % len(FPS_CHOICES)]
-        self._start_timer()
-        self.notify(f"{self.fps} fps", title="Frame rate", timeout=2)
+        render_fps = self._start_timer()
+        detail = f"{self.fps} fps" if render_fps == self.fps else f"{self.fps} fps · rendering at {render_fps} fps"
+        self.notify(detail, title="Frame rate", timeout=2)
 
     def on_resize(self, event) -> None:
         self._apply_layout(event.size.width, event.size.height)
@@ -629,6 +652,7 @@ class TomvilleApp(App):
         for office in self.query(OfficeView):
             office.world.resize(office.size.width, office.size.height)
             office.refresh()
+        self._start_timer()
 
     def _apply_layout(self, width: int, height: int) -> None:
         layout = getattr(self.settings, "layout", "auto")
