@@ -1,10 +1,11 @@
 import json
+from pathlib import Path
 
 import pytest
 
 from tomville.cli import main
 from tomville.core import ville
-from tomville.core.settings import load_settings, settings_from_data
+from tomville.core.settings import OfficeSettings, load_settings, settings_from_data
 
 
 @pytest.fixture(autouse=True)
@@ -319,3 +320,79 @@ def test_rules_skip_a_claude_md_that_imports_agents_md(tmp_path):
     assert (tmp_path / 'CLAUDE.md').read_text() == '@AGENTS.md\n\n## Notes\n\n- mine\n'
     assert (tmp_path / 'AGENTS.md').read_text().count(ville.RULES_START) == 1
     assert ville.install_rules(tmp_path, make_settings()) == []
+
+
+# --- the secretary works with any team (#139) --------------------------------------------------
+
+def secretary_ville(lead_kind: str = 'claude', worker_kind: str = 'claude', email: str = 'owner@example.invalid',
+                    source: str = 'github', from_: list[str] | None = None) -> OfficeSettings:
+    agents = {'boss': {'kind': lead_kind, 'place': 'here'}, 'helper2': {'kind': worker_kind, 'place': 'pane'},
+              'clerk': {'kind': 'claude', 'model': 'claude-haiku-5-5', 'place': 'tab', 'role': 'secretary',
+                        **({'email': email} if email else {})}}
+    telegram = {'enabled': True, 'bot': '@v_bot', 'id': 'k3f9k3f9k3f9', 'from': from_} if from_ is not None else {}
+    return settings_from_data({'name': 'Acme', 'team': {'lead': 'boss'}, 'board': {'source': source, 'repo': 'o/r'},
+                               'agents': agents, **({'telegram': telegram} if telegram else {})})
+
+
+def prompts(conf: OfficeSettings, project: Path) -> dict[str, str]:
+    from tomville.core import team
+    return {name: team.first_prompt(spec, 'boss', conf.agents, project) for name, spec in conf.agents.items()}
+
+
+def test_claude_only_project_gets_rules_and_prompts_in_claude_md(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tomville.core import team
+    real_which = team.shutil.which
+    monkeypatch.setattr(team.shutil, 'which', lambda name: None if name == 'codex' else real_which(name))  # no Codex here
+    (tmp_path / 'CLAUDE.md').write_text('# Mine\n')
+    conf = secretary_ville()
+    assert ville.rules_file(tmp_path) == 'CLAUDE.md'
+    assert ville.install_rules(tmp_path, conf) == [tmp_path / 'CLAUDE.md']
+    assert not (tmp_path / 'AGENTS.md').exists()
+    block = (tmp_path / 'CLAUDE.md').read_text()
+    assert '### Secretary' in block and '`clerk` is the secretary' in block and 'only to **owner@example.invalid**' in block
+    assert 'Only the lead (`boss`)' in block and 'tmv send clerk "Review: #N' in block and '[Acme] Merged #N' in block
+    assert 'codex' not in block.lower()
+    said = prompts(conf, tmp_path)
+    assert said['clerk'].startswith(f'Read the Secretary part of the Tomville rules in CLAUDE.md in {tmp_path}.')
+    assert 'email only owner@example.invalid' in said['clerk'] and 'Only boss' in said['clerk']
+    assert said['boss'].startswith(f'Read CLAUDE.md in {tmp_path}.') and said['helper2'].startswith('Read CLAUDE.md.')
+    assert not any('AGENTS.md' in text for text in said.values())
+
+
+@pytest.mark.parametrize('files', [('AGENTS.md',), ('AGENTS.md', 'CLAUDE.md'), ()])
+def test_agents_md_projects_keep_agents_md(tmp_path: Path, files: tuple[str, ...]) -> None:
+    for name in files:
+        (tmp_path / name).write_text('# Rules\n')
+    conf = secretary_ville(worker_kind='codex')
+    assert ville.rules_file(tmp_path) == 'AGENTS.md'
+    ville.install_rules(tmp_path, conf)
+    assert '### Secretary' in (tmp_path / 'AGENTS.md').read_text()
+    said = prompts(conf, tmp_path)
+    assert 'rules in AGENTS.md' in said['clerk'] and said['helper2'].startswith('Read AGENTS.md.')
+
+
+def test_no_secretary_no_secretary_part() -> None:
+    assert '### Secretary' not in ville.rules_text(make_settings())
+    conf = settings_from_data({'name': 'V', 'team': {'lead': 'boss'}, 'agents': {'boss': {'kind': 'codex', 'place': 'here'}}})
+    assert '### Secretary' not in ville.rules_text(conf)
+
+
+def test_secretary_without_email_sends_none(tmp_path: Path) -> None:
+    conf = secretary_ville(email='')
+    text = ville.rules_text(conf)
+    assert '**No email:** `[agents.clerk] email` is not set' in text and 'Email the user' not in text
+    assert 'The lead tells `clerk`' not in text  # nothing to report: only issues
+    on = ville.rules_text(secretary_ville(email='', from_=['clerk']))
+    assert 'Review: #N, PR #P by <agent>. Tell the user on Telegram.' in on
+    assert 'send no email (none is configured)' in prompts(conf, tmp_path)['clerk']
+
+
+def test_secretary_on_a_tasks_md_board() -> None:
+    text = ville.rules_text(secretary_ville(source='tasks-md'))
+    assert 'a new row in `TASKS.md`' in text and 'gh ' not in text.split('### Secretary')[1]
+
+
+def test_secretary_telegram_only_when_it_may_reply() -> None:
+    assert 'tmv reply --diff P' in ville.rules_text(secretary_ville(from_=['clerk', 'lead']))
+    assert '**Telegram:**' not in ville.rules_text(secretary_ville(from_=['lead']))
+    assert '**Telegram:**' not in ville.rules_text(secretary_ville())

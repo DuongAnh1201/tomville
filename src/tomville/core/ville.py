@@ -19,7 +19,7 @@ from pathlib import Path
 import tomli_w
 
 from tomville.core.commands import run_command
-from tomville.core.settings import read_toml, settings_from_data
+from tomville.core.settings import AgentSpec, OfficeSettings, read_toml, settings_from_data
 from tomville.core.sprites import available_pets
 
 MIN_CHECK_SECONDS = 10  # as in ReaderSettings
@@ -235,7 +235,7 @@ def ensure_labels(project: Path, settings) -> list[str]:
     return created
 
 
-def rules_text(settings) -> str:
+def rules_text(settings: OfficeSettings) -> str:
     lines = [
         '## Tomville',
         '',
@@ -259,21 +259,71 @@ def rules_text(settings) -> str:
             '- Messages starting with `📱 Tom (Telegram):` come from Tom\'s phone. The lead answers with `tmv reply "text"`; keep replies short.',
             '- Agents not in `[telegram] from` never use `tmv reply`.',
         ]
+    for spec in (getattr(settings, 'agents', None) or {}).values():
+        if spec.role == 'secretary':
+            lines += secretary_rules(settings, spec)
     return '\n'.join([RULES_START, *lines, RULES_END, ''])
+
+
+def secretary_rules(settings: OfficeSettings, spec: AgentSpec) -> list[str]:
+    """The secretary's job, with its configured name and email (works for any team: Claude, Codex or mixed)."""
+    name, lead, github = spec.name, settings.lead or 'the lead', settings.source == 'github'
+    tag = f'[{settings.name or "Tomville"}]'
+    lines = [
+        '',
+        '### Secretary',
+        '',
+        f'`{name}` is the secretary. Only the lead (`{lead}`) sends it work, with `tmv send {name} "…"`. '
+        f'`{name}` writes no code, reviews or merges nothing, commits nothing and prompts no other agent. It does only this:',
+        '',
+    ]
+    if github:
+        lines.append(f'- **File issues** when the lead asks: `gh issue create --title "<title>" --body-file <file> --label status:todo --label agent:<who>`. '
+                     'The body says what to do and lists what it waits on (`Waits on #N`). No `agent:` label when the lead did not say who.')
+    else:
+        lines.append('- **Add tasks** when the lead asks: a new row in `TASKS.md` with status `todo` and the agent the lead named.')
+    if spec.email:
+        facts = ('Get the facts from `gh pr view P --json title,body,files,url`, `gh pr diff P` and `gh issue view N --comments`; '
+                 'every email about a PR says what changed and lists each file with what changed in it, and copies the worker\'s summary comment in full. '
+                 if github else '')
+        lines += [
+            f'- **Email the user** at each step the lead reports, only to **{spec.email}**, never to any other address, with the email connector. '
+            f'Subjects: `{tag} Review #N: <title>` (PR opened), `{tag} Merged #N: <title>`, `{tag} Blocked #N: <title>`, `{tag} Milestone <name> done`, `{tag} Doc changes: <path>`. '
+            + facts + 'Write plain text with bold and italic only, never raw Markdown (no `#`, `**`, backticks, `|` tables). '
+            'Without an email connector, do not find another way: report `BLOCKED`.',
+        ]
+    else:
+        lines.append(f'- **No email:** `[agents.{name}] email` is not set, so `{name}` sends no email; it reports `BLOCKED` when asked to.')
+    telegram = settings.telegram['enabled'] and name in settings.telegram['from']
+    if telegram:
+        lines.append('- **Telegram:** send the same content with `tmv reply "<b>subject</b> …"` (only `<b>` and `<i>`)'
+                     + (', then `tmv reply --diff P` for a PR.' if github else '.'))
+    lines.append('- Finish every request with one line: `DONE: …` or `BLOCKED: <what is wrong and what you need>`.')
+    if spec.email or telegram:
+        tell = 'Email the user.' if spec.email else 'Tell the user on Telegram.'
+        lines.append(f'- The lead tells `{name}` at each step, naming who did the work: `tmv send {name} "Review: #N, PR #P by <agent>. {tell}"`, '
+                     f'and the same with `Merged:`, `Blocked: #N by <agent>: <its BLOCKED line>`, `Milestone <name> done: #A, #B` '
+                     'and `Doc changes: <the Doc lines from tmv watch>`.')
+    return lines
+
+
+def rules_file(project: Path) -> str:
+    """The file that holds the Tomville rules: AGENTS.md, or CLAUDE.md when only it exists (a Claude-only project)."""
+    return 'CLAUDE.md' if (project / 'CLAUDE.md').exists() and not (project / 'AGENTS.md').exists() else 'AGENTS.md'
 
 
 def imports_agents(text: str) -> bool:
     return any(line.strip() == '@AGENTS.md' for line in text.splitlines())
 
 
-def install_rules(project: Path, settings) -> list[Path]:
+def install_rules(project: Path, settings: OfficeSettings) -> list[Path]:
     """Add (or refresh) the Tomville rules in CLAUDE.md and AGENTS.md.
 
-    Edits the files that exist; with neither, creates AGENTS.md. A CLAUDE.md
+    Edits the files that exist; with neither, creates `rules_file` (AGENTS.md). A CLAUDE.md
     that imports `@AGENTS.md` already gets the rules, so its block is removed.
     """
     claude, agents = project / 'CLAUDE.md', project / 'AGENTS.md'
-    targets = [p for p in (claude, agents) if p.exists()] or [agents]
+    targets = [p for p in (claude, agents) if p.exists()] or [project / rules_file(project)]
     pattern = re.compile(re.escape(RULES_START) + r'.*?' + re.escape(RULES_END) + r'\n?', re.DOTALL)
     changed = []
     if claude in targets and agents in targets and imports_agents(claude.read_text(encoding='utf-8')):

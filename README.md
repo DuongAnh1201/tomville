@@ -117,11 +117,11 @@ The handover, step by step:
 
 Changes made through `tmv task` and `tmv send` move pets at once, because Tomville logs them locally. Changes made elsewhere (the GitHub website or app) show up on the next board check.
 
-**Team rules** (in each project's `AGENTS.md`):
+**Team rules** (in each project's `AGENTS.md`, or `CLAUDE.md` in a Claude-only project that has no `AGENTS.md`):
 
 - Only the lead prompts other agents, with `tmv send`.
 - **Workers never use herdr**, not even to read: no `herdr` commands, no `tmv up`, `tmv down` or `tmv send`, no creating or closing panes, tabs, workspaces or worktrees. Only the lead does, after the user approves. A Check that needs real herdr goes in the PR for the lead to run.
-- An optional **secretary** (Claude Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.secretary]` table.
+- An optional **secretary** (Claude Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.NAME]` table. Its job is written into the project's rules (a **Secretary** part with its own name and address), so it works with any team: Claude-only, Codex-only or mixed.
 
 ### 2. Pipeline
 
@@ -185,7 +185,7 @@ repo = ""                # owner/name; empty = the project's git remote
 - Each check is one GitHub API call for issues updated since the last check, sent with the last `ETag`; an unchanged board returns `304` and does not count against GitHub's rate limit.
 - When GitHub can't be reached, the board keeps the last cards and shows `offline since 10:42`; pets keep moving from herdr data.
 - Agents use `tmv task` instead of long `gh` commands: `tmv task new "Fix login test"`, `tmv task take 12` (adds `status:doing` and the agent's own `agent:` label), `tmv task move 12 review`, `tmv task list`. They call `gh` underneath, and the change shows on the next check.
-- `tmv setup` creates the labels in the repo and adds the board rules to `AGENTS.md` (and to `CLAUDE.md` only when it does not already import `@AGENTS.md`, so Claude never reads them twice).
+- `tmv setup` creates the labels in the repo and adds the board rules to `AGENTS.md` (and to `CLAUDE.md` only when it does not already import `@AGENTS.md`, so Claude never reads them twice). A project with only `CLAUDE.md` gets the rules there and no `AGENTS.md`; `tmv up` then tells every agent to read `CLAUDE.md`.
 
 For the offline source, set `[board] source = "tasks-md"` or run `tmv --board tasks-md`.
 The project file uses this table (extra columns are allowed):
