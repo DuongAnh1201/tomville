@@ -1,4 +1,5 @@
 """Shared Markdown docs: safe paths, headings, section addressing, version tags. No UI code."""
+from collections.abc import Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 import datetime as dt
@@ -548,15 +549,20 @@ def merge3(base, ours, theirs):
     return ''.join(out + base[pos:]), conflicts
 
 
-def edit_doc(root, names, path, base_tag, new, *, section=None, mode='replace', merge=False, state_root=None,
-             who='tom', keep=DEFAULT_KEEP, op='edit', exact=False, **extra):
+def edit_doc(root: Path, names: Sequence[str], path: str | Path, base_tag: str, new: str, *,
+             section: str | None = None, mode: str = 'replace', merge: bool = False, state_root: Path | None = None,
+             who: str = 'tom', keep: int = DEFAULT_KEEP, op: str = 'edit', exact: bool = False,
+             base_text: str | None = None, **extra: object) -> dict[str, str | bool | int]:
     """Edit a doc without ever silently overwriting someone else's change.
 
     `base_tag` is the version the writer read. If the file is still at that version the
     edit is written. If it changed, the edit is merged into the file's current content
     (3-way, against the stored base). Overlapping changes are refused with a DocConflict
     (exit code 3 on the CLI), or written with markers and marked conflicted when `merge`.
+    Drafts may supply their retained `base_text`; its hash must match `base_tag`.
     """
+    if base_text is not None and version_tag(base_text) != base_tag:
+        raise DocError('saved base text does not match its version tag')
     if mode not in ('replace', 'append'):
         raise DocError('mode must be replace or append')
     if not exact and not new.strip():
@@ -576,7 +582,10 @@ def edit_doc(root, names, path, base_tag, new, *, section=None, mode='replace', 
                            f'then run `tmv doc resolve {rel}`')
         observe(root, state_root, rel, current, keep=keep)
         store_object(state_root, current)
-        base = current if base_tag == current_tag else load_object(state_root, base_tag)
+        if base_tag == current_tag:
+            base = current
+        else:
+            base = base_text if base_text is not None else load_object(state_root, base_tag)
         ours = apply_edit(base, section, mode, new, exact=exact)
         conflicts = 0
         if base_tag == current_tag:

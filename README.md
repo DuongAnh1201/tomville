@@ -232,6 +232,14 @@ Change log:
 
 - Project docs (outside `notes/`) are written in your own worktree, so the PR flow still applies; only `notes/` is shared in the main checkout. `.tomville/doc-*` and `/notes/` are git-ignored.
 
+Project-doc drafts (for the lead's PR):
+
+- `tmv doc read README.md` gives the base tag. Send the edited whole text on stdin to `tmv doc draft save README.md --base TAG`; it saves a draft in the main checkout's ignored `.tomville/doc-drafts/` and leaves the file unchanged, even on `main`. Drafts edit existing Project docs; Team notes continue to use the live edit commands.
+- `tmv doc drafts` lists open drafts and their IDs. `tmv doc draft show ID` shows the diff against the saved base; `--json` also includes the saved text and base text. Saving the same doc again updates its one open draft, retaining the ID. The draft keeps its own base so it survives ordinary version pruning.
+- Each save logs a message to the lead in `.tomville/messages.jsonl`. The lead's next `tmv watch` exits with `Draft README.md saved by tom` (after its initial silent baseline). Draft saves have a separate journal and never count as changes to the live doc. Telegram sends no extra ping; the lead relays the request.
+- The lead creates a branch or uses its own branch worktree, then runs `tmv doc draft apply ID` there. It uses the existing three-way merge checks against that checkout's current doc. Overlapping changes are refused with exit code 3; `main`, detached HEAD and folders without a Git branch are refused. Existing direct doc subcommands keep their behavior.
+- The lead reviews the resulting diff and opens a PR linked to an issue. Applying leaves the draft open; run `tmv doc draft drop ID` after the request is handled. Draft commands accept `--json`; save/apply accept `--as NAME` with the usual pane attribution.
+
 The team sees doc changes:
 
 - **`tmv watch`** also exits when the doc log gets a new entry or someone saves a file in `notes/` outside tmv (new files too). It prints `Doc notes/plan.md changed by codex1 · section Rollout` (`created by`, `reverted by`, `resolved conflicts in`, `moved by`, `deleted by` for the other operations). The lead handles it like a board change. Changes the watching agent made itself are skipped. The first run is a silent baseline; its state is `.tomville/watch-docs.json`.
@@ -641,6 +649,10 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `doc search TEXT [DIR]` | Search titles and content, ignoring case; prints path, section, line number and matching line (default `notes/`) | `--json` |
 | `doc move PATH NEW_PATH` | Move or rename a doc and its history; refuses an existing target | `--as NAME`, `--json` |
 | `doc delete PATH` | Recoverably delete a doc; prints the tag to restore with `doc revert` | `--as NAME`, `--json` |
+| `doc drafts` | List open Project-doc drafts shared across worktrees | `--json` |
+| `doc draft save PATH` | Save edited text from stdin as a draft, leaving the Project doc unchanged; one open draft per doc | `--base TAG` (required), `--as NAME`, `--json` |
+| `doc draft show ID` / `drop ID` | Show the diff against the saved base, or remove the open draft | `--json` |
+| `doc draft apply ID` | Merge into the current branch checkout for a PR; refuses main and overlapping changes, keeps the draft open | `--as NAME`, `--json` |
 | `doc read PATH` | Print a doc and its version tag (a short content hash of the whole file) | `--section "A > B"` (that heading down to the next one of the same or higher level), `--json` |
 | `doc new PATH` | Create a doc from a small template; refuses if it exists | `--title TEXT` (required), `--json` |
 | `doc edit PATH` | Edit a doc or one section, new text on stdin. `--base TAG` is the version you read; if the file changed meanwhile, the edit is 3-way merged. Overlapping changes are refused (exit 3, shows the other change). | `--section "A > B"`, `--base TAG` (required), `--replace` (default; give the section's heading line too) / `--append`, `--merge` (write conflict markers instead of refusing), `--as NAME`, `--json` |
