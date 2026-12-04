@@ -16,9 +16,10 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, Footer, Input, Label, Markdown, Select, Static, TextArea
+from textual.widgets import Button, Footer, Label, Markdown, Select, Static
 
 from tomville.core import docs
+from tomville.tui.docs_shortcuts import KEYS, KeysInput as Input, KeysTextArea as TextArea
 
 if TYPE_CHECKING:
     from tomville.tui.docs_app import Place
@@ -52,7 +53,7 @@ class Ask(ModalScreen[bool]):
     Ask Horizontal { height: auto; margin-top: 1; }
     Ask Button { margin-right: 2; }
     """
-    BINDINGS = [Binding('y', 'answer(True)', 'Yes'), Binding('n,escape', 'answer(False)', 'No')]
+    BINDINGS = [KEYS, Binding('y', 'answer(True)', 'Yes'), Binding('n,escape', 'answer(False)', 'No')]
 
     def __init__(self, question: str, yes: str = 'Yes', no: str = 'No') -> None:
         super().__init__()
@@ -64,6 +65,7 @@ class Ask(ModalScreen[bool]):
             with Horizontal():
                 yield Button(self.yes, id='yes', variant='error')
                 yield Button(self.no, id='no', variant='primary')
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one('#no', Button).focus()
@@ -88,7 +90,7 @@ class NewDoc(ModalScreen):
     NewDoc Horizontal { height: auto; }
     NewDoc Button { margin-right: 2; }
     """
-    BINDINGS = [Binding('escape', 'cancel', 'Cancel')]
+    BINDINGS = [KEYS, Binding('escape', 'cancel', 'Cancel')]
 
     def __init__(self, places: dict[str, Place], place_key: str, folders: dict[str, list[str]], folder: str = '') -> None:
         super().__init__()
@@ -111,6 +113,7 @@ class NewDoc(ModalScreen):
             with Horizontal():
                 yield Button('Create', id='create', variant='primary', compact=True)
                 yield Button('Cancel', id='cancel', compact=True)
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.fill_folders()
@@ -180,7 +183,7 @@ class Clash(ModalScreen):
     Clash Horizontal { height: auto; }
     Clash Button { margin-right: 2; }
     """
-    BINDINGS = [Binding('escape', "choose('cancel')", 'Cancel')]
+    BINDINGS = [KEYS, Binding('escape', "choose('cancel')", 'Cancel')]
 
     def __init__(self, rel: str, who: list[str], diff: str, reload: bool = True) -> None:
         super().__init__()
@@ -197,6 +200,7 @@ class Clash(ModalScreen):
                 if self.reload:
                     yield Button('Reload theirs (keep mine to copy)', id='reload', variant='primary')
                 yield Button('Cancel', id='cancel')
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one('#cancel', Button).focus()
@@ -222,6 +226,7 @@ class Editor(Screen):
     Editor.preview #editor { display: none; }
     """
     BINDINGS = [
+        KEYS,
         Binding('ctrl+s', 'save', 'Save', priority=True),
         Binding('ctrl+t', 'preview', 'Preview', priority=True),
         Binding('escape', 'close', 'Close', priority=True),  # TextArea would only drop focus
@@ -241,7 +246,7 @@ class Editor(Screen):
             mine = TextArea('', id='mine', read_only=True, soft_wrap=True)
             mine.border_title = 'Your text: copy what you need'
             yield mine
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.show_title()
