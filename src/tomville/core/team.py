@@ -15,7 +15,8 @@ import time
 from tomville.core.commands import run_command
 from tomville.core import leads
 from tomville.core.herdr_cli import argv, usage_hint
-from tomville.core.settings import DEFAULT_START_TIMEOUT
+from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec
+from tomville.core.ville import rules_file
 
 STATE = Path('.tomville/team.json')
 ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
@@ -150,13 +151,16 @@ def detection(project, spec, pane=None, error=''):
     return {'detail': '\n'.join(facts) or f'{spec.name}: not running', 'fix': fix}
 
 
-def first_prompt(spec, lead, specs, project):
+def first_prompt(spec: AgentSpec, lead: str, specs: dict[str, AgentSpec], project: Path) -> str:
+    rules = rules_file(Path(project))  # CLAUDE.md in a Claude-only project, else AGENTS.md
     if spec.role == 'secretary':
-        return f'Read the secretary section of AGENTS.md in {project}. Only {lead} sends you work. File issues when asked; email only {spec.email}. Wait for the lead’s nudge.'
+        email = f'email only {spec.email}' if spec.email else 'send no email (none is configured)'
+        return (f'Read the Secretary part of the Tomville rules in {rules} in {project}. Only {lead} sends you work. '
+                f'File issues when asked; {email}. Wait for the lead’s nudge.')
     if spec.name == lead:
         roster = ', '.join(f'{a.name} ({a.role or "worker"})' for a in specs.values() if a.name != lead)
-        return f'Read AGENTS.md in {project}. You lead this team: {roster}. Use tmv task for issues and tmv send for handoffs. Wait for the user’s goal.'
-    return f'Read AGENTS.md. Your lead is {lead}. Work in your own worktree when assigned work; use tmv task and tmv send. Wait for the lead’s nudge.'
+        return f'Read {rules} in {project}. You lead this team: {roster}. Use tmv task for issues and tmv send for handoffs. Wait for the user’s goal.'
+    return f'Read {rules}. Your lead is {lead}. Work in your own worktree when assigned work; use tmv task and tmv send. Wait for the lead’s nudge.'
 
 
 def make_place(project, spec, lead_pane, previous_pane=None):
