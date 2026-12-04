@@ -120,9 +120,10 @@ def build_parser():
     common_options(listing)
     listing.add_argument('--agent')
     listing.add_argument('--status', choices=('todo', 'doing', 'review', 'done'))
-    doc = commands.add_parser('doc', help='read and create shared Markdown docs')
+    doc = commands.add_parser('doc', help='shared Markdown docs; with no subcommand, in a terminal, opens the Docs app')
     common_options(doc)
-    docs = doc.add_subparsers(dest='doc_command', required=True)
+    doc.set_defaults(doc_parser=doc)
+    docs = doc.add_subparsers(dest='doc_command')
     doc_list = docs.add_parser('list', help='list docs with title, last editor and last change (default: notes/)')
     common_options(doc_list)
     doc_list.add_argument('dir', nargs='?', default='notes', metavar='DIR')
@@ -188,6 +189,12 @@ def doc_command(args, project, settings):
     from tomville.core.tasks import agent_from_pane
 
     roots, keep = settings.docs_roots, settings.docs_keep
+    if args.doc_command is None:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            args.doc_parser.error('the following arguments are required: doc_command')  # as before the app
+        from tomville.tui.docs_app import DocsApp
+        DocsApp(project, roots, keep).run()
+        return 0
     who = agent_from_pane() or getattr(args, 'as_name', None) or 'tom'
     try:
         if args.doc_command == 'list':
