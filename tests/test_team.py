@@ -626,3 +626,72 @@ def test_usage_error_takes_precedence_over_detection(runtime, monkeypatch, error
     assert f'tested {TESTED_RANGE}' in fix
     assert 'herdr --version' in fix
     assert 'agent explain' not in fix
+
+
+# --- a Codex-only team: the secretary is configured and started like a worker (#139) ----------
+
+def test_codex_only_wizard_gives_a_codex_secretary_with_the_cli_default_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(team.shutil, 'which', lambda name: None if name == 'claude' else f'/bin/{name}')  # no Claude Code
+    monkeypatch.setattr(ville, 'run_command', lambda args, project: 'me@example.invalid\n')
+    defaults: dict[str, str] = {}
+    script = iter(['V', 'lead', 'boss', 'w1', 'codex', None, 'codex', None, None, 'yes', 'codex', None, None])
+
+    def ask(question: str, default: str) -> str:
+        defaults[question] = default
+        value = next(script, None)
+        return default if value is None else value
+
+    a = ville.ask_answers(tmp_path, None, ask)
+    assert a.agent_specs['secretary'] == {'kind': 'codex', 'model': '', 'place': 'tab', 'role': 'secretary',
+                                          'email': 'me@example.invalid'}
+    assert defaults['Kind of agent for secretary (' + ', '.join(ville.KINDS) + ', or any kind herdr knows)'] == 'claude'
+    assert defaults["Model for secretary (empty = the CLI's default)"] == ''  # haiku only for a claude secretary
+    assert not any('Haiku' in question for question in defaults)
+
+
+def test_claude_secretary_model_defaults_to_haiku(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ville, 'run_command', lambda args, project: '')
+    a = ville.ask_answers(tmp_path, None, lambda question, default: 'lead' if question.startswith('Team shape') else default)
+    assert a.agent_specs['secretary']['model'] == ville.SECRETARY_MODEL and a.agent_specs['secretary']['kind'] == 'claude'
+
+
+def test_codex_secretary_starts_like_a_worker(runtime: tuple) -> None:
+    project, calls, *_ = runtime
+    conf = settings(worker=AgentSpec('worker', 'codex'),
+                    secretary=AgentSpec('secretary', 'codex', place='tab', role='secretary', email='me@example.invalid'))
+    rows = team.up(project, conf)
+    assert [r['result'] for r in rows] == ['started', 'started', 'open']
+    start = next(a for a, kw in calls if a[1:4] == ['agent', 'start', 'secretary'])
+    assert start[start.index('--kind') + 1] == 'codex' and '--model' not in start  # the CLI's default model
+    prompt = next(a for a, kw in calls if a[0] == 'tmv' and a[3:5] == ['send', 'secretary'])
+    assert 'Secretary part of the Tomville rules in AGENTS.md' in prompt[5]
+
+
+def test_doctor_says_how_to_fix_a_missing_secretary_cli(runtime: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tomville.core import doctor
+    project, calls, *_ = runtime
+
+    async def empty_agents() -> list:
+        return []
+
+    monkeypatch.setattr(doctor, 'agent_list', empty_agents)
+    monkeypatch.setattr(doctor, 'run_command', lambda *a: '')
+    monkeypatch.setattr(doctor.shutil, 'which', lambda kind: None if kind == 'claude' else f'/bin/{kind}')
+    monkeypatch.setattr(team.shutil, 'which', lambda kind: None if kind == 'claude' else f'/bin/{kind}')
+    (project / 'TASKS.md').write_text('| id | title | status | agent |\n')
+    conf = settings(secretary=AgentSpec('secretary', 'claude', place='tab', role='secretary'))
+    conf.source = 'tasks-md'
+    report = next(c for c in doctor.diagnose(project, conf)['checks'] if c['name'] == 'Detection secretary')
+    assert 'Install claude and add it to PATH, or set `[agents.secretary] kind` to a CLI you have' in report['fix']
+
+
+def test_up_command_writes_agents_md_first(runtime: tuple, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    project, calls, *_ = runtime
+    (project / 'CLAUDE.md').write_text('# Mine\n')
+    ville.write_ville(project, {'team': {'shape': 'lead', 'lead': 'boss'}, 'board': {'source': 'tasks-md'},
+                                'agents': {'boss': {'kind': 'codex', 'place': 'here'},
+                                           'secretary': {'kind': 'codex', 'place': 'tab', 'role': 'secretary'}}})
+    main(['up', '-C', str(project)])
+    assert 'rules: written to AGENTS.md, CLAUDE.md' in capsys.readouterr().err
+    assert '### Secretary' in (project / 'AGENTS.md').read_text()
+    assert (project / 'CLAUDE.md').read_text() == '@AGENTS.md\n\n# Mine\n'

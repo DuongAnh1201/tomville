@@ -140,13 +140,15 @@ def _ask_agents(project: Path, a: Answers, ask: Ask) -> None:
             'model': _model(ask, worker),
             'place': _choice(ask, f'Where does {worker} work (worktree = own git worktree, tab, pane)', 'worktree', PLACES),
         }
-    if ask('Add a secretary (Claude Haiku) to file issues and email you when work is finished? (yes/no)', 'yes').strip().lower().startswith('y'):
+    if ask('Add a secretary to file issues and email you when work is finished? (yes/no)', 'yes').strip().lower().startswith('y'):
         name = 'secretary'
         while name in a.agent_specs:
             name += '2'
+        kind = _kind(ask, name, 'claude')  # any kind, like a worker
+        model = _model(ask, name, SECRETARY_MODEL if kind == 'claude' else '')
         email = ask('Email address for the secretary', git_email(project)).strip()
         a.secretary = name
-        a.agent_specs[name] = {'kind': 'claude', 'model': SECRETARY_MODEL, 'place': 'tab', 'role': 'secretary', **({'email': email} if email else {})}
+        a.agent_specs[name] = {'kind': kind, 'model': model, 'place': 'tab', 'role': 'secretary', **({'email': email} if email else {})}
 
 
 def _kind(ask: Ask, agent: str, default: str) -> str:
@@ -157,8 +159,8 @@ def _kind(ask: Ask, agent: str, default: str) -> str:
         print('  a kind is a lowercase word such as claude or codex')
 
 
-def _model(ask: Ask, agent: str) -> str:
-    return ask(f'Model for {agent} (empty = the CLI\'s default)', '').strip()
+def _model(ask: Ask, agent: str, default: str = '') -> str:
+    return ask(f'Model for {agent} (empty = the CLI\'s default)', default).strip()
 
 
 def git_email(project: Path) -> str:
@@ -287,10 +289,10 @@ def secretary_rules(settings: OfficeSettings, spec: AgentSpec) -> list[str]:
                  'every email about a PR says what changed and lists each file with what changed in it, and copies the worker\'s summary comment in full. '
                  if github else '')
         lines += [
-            f'- **Email the user** at each step the lead reports, only to **{spec.email}**, never to any other address, with the email connector. '
+            f'- **Email the user** at each step the lead reports, only to **{spec.email}**, never to any other address, with your own email tool (for example a Gmail connector). '
             f'Subjects: `{tag} Review #N: <title>` (PR opened), `{tag} Merged #N: <title>`, `{tag} Blocked #N: <title>`, `{tag} Milestone <name> done`, `{tag} Doc changes: <path>`. '
             + facts + 'Write plain text with bold and italic only, never raw Markdown (no `#`, `**`, backticks, `|` tables). '
-            'Without an email connector, do not find another way: report `BLOCKED`.',
+            'Without an email tool, do not find another way: report `BLOCKED`' + (' (Telegram still works).' if settings.telegram['enabled'] and name in settings.telegram['from'] else '.'),
         ]
     else:
         lines.append(f'- **No email:** `[agents.{name}] email` is not set, so `{name}` sends no email; it reports `BLOCKED` when asked to.')
@@ -307,42 +309,37 @@ def secretary_rules(settings: OfficeSettings, spec: AgentSpec) -> list[str]:
     return lines
 
 
-def rules_file(project: Path) -> str:
-    """The file that holds the Tomville rules: AGENTS.md, or CLAUDE.md when only it exists (a Claude-only project)."""
-    return 'CLAUDE.md' if (project / 'CLAUDE.md').exists() and not (project / 'AGENTS.md').exists() else 'AGENTS.md'
-
-
 def imports_agents(text: str) -> bool:
     return any(line.strip() == '@AGENTS.md' for line in text.splitlines())
 
 
 def install_rules(project: Path, settings: OfficeSettings) -> list[Path]:
-    """Add (or refresh) the Tomville rules in CLAUDE.md and AGENTS.md.
+    """Make AGENTS.md hold the Tomville rules (created when missing): every agent reads it.
 
-    Edits the files that exist; with neither, creates `rules_file` (AGENTS.md). A CLAUDE.md
-    that imports `@AGENTS.md` already gets the rules, so its block is removed.
+    A CLAUDE.md, if there is one, is kept but imports `@AGENTS.md` (Claude Code reads the
+    rules through it) and loses its own Tomville block, so the rules live in one place.
+    No CLAUDE.md is created. Returns the files it changed.
     """
     claude, agents = project / 'CLAUDE.md', project / 'AGENTS.md'
-    targets = [p for p in (claude, agents) if p.exists()] or [project / rules_file(project)]
     pattern = re.compile(re.escape(RULES_START) + r'.*?' + re.escape(RULES_END) + r'\n?', re.DOTALL)
     changed = []
-    if claude in targets and agents in targets and imports_agents(claude.read_text(encoding='utf-8')):
-        targets.remove(claude)
+    block = rules_text(settings)
+    text = agents.read_text(encoding='utf-8') if agents.exists() else ''
+    if pattern.search(text):
+        new = pattern.sub(lambda _: block, text)
+    else:
+        new = text + ('' if not text or text.endswith('\n\n') else '\n' if text.endswith('\n') else '\n\n') + block
+    if new != text or not agents.exists():
+        agents.write_text(new, encoding='utf-8')
+        changed.append(agents)
+    if claude.exists():
         text = claude.read_text(encoding='utf-8')
         new = re.sub(r'\n*' + pattern.pattern, '\n', text, flags=re.DOTALL) if pattern.search(text) else text
+        if not imports_agents(new):
+            new = '@AGENTS.md\n' + ('\n' + new.lstrip('\n') if new.strip() else '')
         if new != text:
             claude.write_text(new, encoding='utf-8')
             changed.append(claude)
-    block = rules_text(settings)
-    for path in targets:
-        text = path.read_text(encoding='utf-8') if path.exists() else ''
-        if pattern.search(text):
-            new = pattern.sub(lambda _: block, text)
-        else:
-            new = text + ('' if not text or text.endswith('\n\n') else '\n' if text.endswith('\n') else '\n\n') + block
-        if new != text:
-            path.write_text(new, encoding='utf-8')
-            changed.append(path)
     return changed
 
 

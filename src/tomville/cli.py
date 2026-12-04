@@ -448,7 +448,7 @@ def setup_command(args, project, settings):
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 
 
-def team_command(args, project, settings, command):
+def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettings, command: str) -> int:
     from tomville.core import team, ville
 
     if command == 'up' and not ville.has_ville(project):
@@ -465,6 +465,13 @@ def team_command(args, project, settings, command):
             raise ValueError('tmv down --agents requires --yes when non-interactive')
         return input('Stop them? [y/N] ').strip().lower() in ('y', 'yes')
 
+    if command == 'up':  # every agent is told to read AGENTS.md: make sure it holds the rules
+        try:
+            changed = ville.install_rules(project, settings)
+            if changed and not args.quiet:
+                print(f"rules: written to {', '.join(p.name for p in changed)}", file=sys.stderr, flush=True)
+        except OSError as exc:
+            print(f'rules: FAILED: {exc}', file=sys.stderr, flush=True)
     rows = team.up(project, settings) if command == 'up' else team.down(
         project, args.name, settings=settings, agents=args.agents, confirm=approve_shutdown)
 
