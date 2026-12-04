@@ -200,7 +200,7 @@ def test_project_docs_history_but_no_restore(plan: Path) -> None:
         return isinstance(app.screen, History), app.said[-1]
 
     on_history, said = play(plan, body, 'README.md', 'project')
-    assert on_history and '#132' in said
+    assert on_history and 'through a PR' in said
 
 
 # --- the app: conflicts --------------------------------------------------------------------

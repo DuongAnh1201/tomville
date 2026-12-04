@@ -15,21 +15,25 @@ KEYS = Binding('question_mark', 'app.shortcuts', 'Keys', key_display='?', priori
 
 # Only keys handled by widgets/events (rather than screen bindings) live here.
 EXTRAS: dict[str, tuple[tuple[str, str], ...]] = {
-    'Browse': (('↑ / ↓', 'Move through docs'), ('Enter', 'Open doc')),
+    'Browse': (('↑ / ↓', 'Move through docs'), ('Enter', 'Open doc (in Recently deleted: restore it)')),
     'NewDoc': (('Enter', 'Create'),),
     'Clash': (('Buttons', 'Merge with markers / Reload theirs / Cancel'),),
     'Resolve': (('Buttons', 'Ours / Theirs / Both / Write it…'),),
     'Shortcuts': (('↑ / ↓', 'Scroll through shortcuts'),),
+    'Search': (('Type', 'Search as you type'), ('Enter', 'Go to the results; on a result, open it at its section')),
+    'MoveDoc': (('Enter', 'Move'),),
 }
 DETAILS = {
     ('Browse', 'edit'): 'whole doc; outline section when focused; ⚠ opens Resolve',
     ('Editor', 'close'): 'asks if unsaved',
     ('Editor', 'preview'): 'on/off',
     ('Resolve', 'close'): 'asks if choices are unsaved',
+    ('Browse', 'move'): 'Team notes; history follows',
+    ('Browse', 'delete'): 'asks first; restore from Recently deleted',
 }
 LABELS = {'Browse': 'Browse', 'Editor': 'Editor', 'Clash': 'Clash screen', 'History': 'History',
           'Resolve': 'Resolve', 'NewDoc': 'New doc', 'EditPiece': 'Write a resolution', 'Ask': 'Confirm',
-          'Shortcuts': 'Shortcuts'}
+          'Search': 'Search', 'MoveDoc': 'Move or rename', 'Shortcuts': 'Shortcuts'}
 
 
 class KeysInput(Input):

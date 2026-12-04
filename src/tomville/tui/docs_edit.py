@@ -103,7 +103,8 @@ class NewDoc(ModalScreen):
             yield Label('Title')
             yield Input(placeholder='Check notes', id='title', compact=True)
             yield Label('Place')
-            yield Select([(p.label, p.key) for p in self.places.values()], value=self.place_key,
+            yield Select([(p.label, p.key) for p in self.places.values() if p.key in ('notes', 'project')],
+                         value=self.place_key if self.place_key in ('notes', 'project') else 'notes',
                          allow_blank=False, id='place', compact=True)
             yield Label('Folder: pick one, or type a new name (empty = the top)')
             yield Select([], prompt='existing folders', id='folders', compact=True)
@@ -213,7 +214,11 @@ class Clash(ModalScreen):
 
 
 class Editor(Screen):
-    """Edit a whole doc or one section; Ctrl-S saves through `docs.edit_doc` from the version it opened."""
+    """Edit a whole doc or one section; Ctrl-S saves through `docs.edit_doc` from the version it opened.
+
+    With `whole` (a Project doc) Ctrl-S saves a draft for the lead's PR instead (`drafts.save_draft`):
+    the section is put back into `whole` and the file itself is never written.
+    """
 
     DEFAULT_CSS = """
     Editor #edit-title { height: 1; padding: 0 1; background: $primary; color: $text; text-style: bold; }
@@ -232,10 +237,12 @@ class Editor(Screen):
         Binding('escape', 'close', 'Close', priority=True),  # TextArea would only drop focus
     ]
 
-    def __init__(self, place: Place, rel: str, section: str | None, base: str, text: str) -> None:
+    def __init__(self, place: Place, rel: str, section: str | None, base: str, text: str,
+                 whole: str | None = None) -> None:
         super().__init__()
         self.place, self.rel, self.section, self.base = place, rel, section, base
         self.saved = text
+        self.whole = whole  # a Project doc: the full text the edit is cut from (the draft, or the file)
 
     def compose(self) -> ComposeResult:
         yield Static(id='edit-title')
@@ -262,8 +269,9 @@ class Editor(Screen):
 
     def show_title(self) -> None:
         where = self.rel + (f" › {self.section.replace(docs.SEPARATOR, '›')}" if self.section else '')
+        kind = ' as a draft for a PR' if self.whole is not None else ''
         self.query_one('#edit-title', Static).update(
-            Text(f'Editing {where} · from version {self.base}' + (' · unsaved' if self.dirty else '')))
+            Text(f'Editing {where}{kind} · from version {self.base}' + (' · unsaved' if self.dirty else '')))
 
     def on_text_area_changed(self, event: TextArea.Changed) -> None:
         if event.text_area.id == 'editor':
@@ -284,6 +292,9 @@ class Editor(Screen):
                              lambda yes: yes and self.dismiss())
 
     async def action_save(self, merge: bool = False) -> None:
+        if self.whole is not None:
+            await self.save_draft()
+            return
         app, place = self.app, self.place
         try:
             result = docs.edit_doc(place.root, app.roots, self.rel, self.base, self.text, section=self.section,
@@ -313,6 +324,22 @@ class Editor(Screen):
             self.notify('Saved.')
         self.saved = self.text
         self.show_title()
+        await app.action_refresh()
+
+    async def save_draft(self) -> None:
+        """Save the whole doc as the one open draft of this Project doc; the file is left as it is."""
+        from tomville.core import drafts
+
+        app = self.app
+        try:
+            full = docs.apply_edit(self.whole, self.section, 'replace', self.text)
+            drafts.save_draft(app.project, app.roots, self.rel, self.base, full, app.who, lead=app.lead)
+        except docs.DocError as exc:
+            self.notify(str(exc), title='Draft not saved', severity='error', timeout=8)
+            return
+        self.whole, self.saved = full, self.text
+        self.show_title()
+        self.notify(f'Saved as a draft for the lead to open a PR; {self.rel} itself is unchanged.', title='Draft saved')
         await app.action_refresh()
 
     def current_text(self) -> str:
