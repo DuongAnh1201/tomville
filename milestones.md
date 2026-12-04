@@ -297,12 +297,26 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 
 **Done:** 2026-12-01 · PR #113.
 
+## M21 · Docs app
+
+Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `tmv doc` with no subcommand, run in a terminal, opens it: choose a place (Team notes or Project docs), list, open, create, edit, search, move, delete and restore docs. It shows only docs (`.md`), formatted, never code or raw Markdown. The subcommands stay for agents and scripts, and the app uses the same `core/docs.py` code, so merges, conflicts, the change log and the team's notices keep working. Project docs are saved as drafts the lead turns into a PR; nothing is written to `main`. Plan: #126 (approved by Tom 2026-12-04).
+
+- [ ] App shell: places, list, formatted viewer, live refresh (#127, claude2)
+- [ ] `tmv doc search`, `move`, `delete` with restore, in core and CLI (#128, codex1)
+- [ ] Project-doc drafts the lead turns into a PR, in core and CLI (#129, codex1)
+- [ ] New and Edit with safe save and a clash screen (#130, claude2)
+- [ ] History, restore and conflict resolving (#131, claude2)
+- [ ] Search, Move/Rename, Delete and Project-doc drafts in the app (#132, claude2)
+
+**Check:** Tom runs `tmv doc` in a terminal, creates `notes/check.md` in a new folder and edits its Repro section while an agent edits another section through `tmv doc edit`: both survive and the app shows the agent's change live. Both editing the same section opens the clash screen; merging with markers then resolving in the app clears it. History shows every change and restores an old version. Search finds a word and opens its section; rename and delete then restore keep the history. Editing `README.md` in the app saves a draft, leaves the file unchanged, and the lead's `tmv watch` reports it.
+
 ---
 
 ## Changes
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-04: M21 Docs app added at Tom's approval (#126): `tmv doc` with no subcommand opens a menu-driven Docs app; subcommands stay for agents; Project-doc edits become drafts for a PR. Issues #127–#132. M20 is taken by the open UI2 work (#115, #116, #120).
 - 2026-12-01: M19 Phase 1 added from `PhatLocal/12-01-2026_ideas.txt` and Tom's event-to-resolution workflow (#112). Filterable timeline, configurable alerts, replay, and metrics stay in later phases.
 - 2026-11-03: Release 0.3.0 to PyPI: M18 shared Markdown docs, pane fix for herdr 0.9.5, rules block in AGENTS.md only, tests isolated from the live ville. 0.2.1 had been merged but never tagged, so its Telegram fixes ship here (#110). M18 done.
 - 2026-11-03: Known issue #109 (future): a ville writes outside the project (worker worktrees beside the repo, shared checkout for pane workers, `~/.tomville`).
