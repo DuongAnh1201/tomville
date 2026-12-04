@@ -220,11 +220,11 @@ def doc_command(args: argparse.Namespace, project: Path, settings: OfficeSetting
     from tomville.core.tasks import agent_from_pane
 
     roots, keep = settings.docs_roots, settings.docs_keep
-    if args.doc_command is None:
+    if args.doc_command is None:  # the Docs app
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             args.doc_parser.error('the following arguments are required: doc_command')  # as before the app
         from tomville.tui.docs_app import DocsApp
-        DocsApp(project, roots, keep).run()
+        DocsApp(project, roots, keep, who=agent_from_pane() or 'tom').run()
         return 0
     who = agent_from_pane() or getattr(args, 'as_name', None) or 'tom'
     try:
