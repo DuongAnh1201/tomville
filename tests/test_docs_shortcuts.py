@@ -12,6 +12,7 @@ from textual.widgets._footer import FooterKey
 
 from tomville.tui.docs_app import DocsApp
 from tomville.tui.docs_edit import Ask, Clash, Editor, NewDoc
+from tomville.tui.docs_manage import Search
 from tomville.tui.docs_history import EditPiece, History, Resolve
 from tomville.tui.docs_shortcuts import Shortcuts, legend, screen_types, shortcut_lines
 
@@ -40,17 +41,15 @@ def test_every_described_binding_is_listed(project: Path) -> None:
     assert ('Enter', 'Create') in shortcut_lines(NewDoc, 'NewDoc')
 
 
-def test_new_bindings_are_discovered(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # #132's Browse bindings will appear without another hand-maintained list.
-    monkeypatch.setattr(DocsApp, 'BINDINGS', [*DocsApp.BINDINGS, Binding('m', 'move', 'Move/Rename'),
-                                           Binding('d', 'delete', 'Delete')])
+def test_search_move_delete_are_in_the_legend(project: Path) -> None:
+    # #132's keys and screens appear without another hand-maintained list.
     text = legend(DocsApp(project)).plain
-    assert 'Move/Rename' in text and 'Delete' in text
-    rows = shortcut_lines(DocsApp, 'Browse')
-    assert ('m', 'Move/Rename') in rows and ('d', 'Delete') in rows
+    rows = dict(shortcut_lines(DocsApp, 'Browse'))
+    assert rows['/'] == 'Search' and rows['m'].startswith('Move/Rename') and rows['d'].startswith('Delete')
+    assert 'Move or rename' in text and 'Close search' in text and 'Search as you type' in text
 
 
-@pytest.mark.parametrize('where', ['browse', 'editor', 'history', 'new', 'clash', 'resolve', 'piece', 'ask'])
+@pytest.mark.parametrize('where', ['browse', 'editor', 'history', 'new', 'clash', 'resolve', 'piece', 'ask', 'search', 'move'])
 @pytest.mark.parametrize('close_key', ['escape', 'question_mark'])
 def test_help_opens_from_every_screen_and_restores_state(project: Path, where: str, close_key: str) -> None:
     async def scenario() -> None:
@@ -74,6 +73,12 @@ def test_help_opens_from_every_screen_and_restores_state(project: Path, where: s
                 app.push_screen(EditPiece('Unfinished resolution'))
             elif where == 'ask':
                 app.push_screen(Ask('Discard changes?'))
+            elif where == 'search':
+                await pilot.press('slash', *'Repro')
+                assert isinstance(app.screen, Search)
+            elif where == 'move':
+                await pilot.press('m')
+                app.screen.query_one('#name', Input).value = 'renamed'
             await pilot.pause()
             origin, focused = app.screen, app.focused
             footer = origin.query_one(Footer)
@@ -89,6 +94,10 @@ def test_help_opens_from_every_screen_and_restores_state(project: Path, where: s
                 assert origin.query_one(TextArea).text == editor_text
             if where == 'new':
                 assert origin.query_one('#title', Input).value == 'Still unsaved'
+            if where == 'search':
+                assert origin.query_one('#query', Input).value == 'Repro'
+            if where == 'move':
+                assert origin.query_one('#name', Input).value == 'renamed'
             if where == 'editor':
                 assert isinstance(origin, Editor) and origin.dirty
             assert (project / 'notes/check.md').read_text() == NOTE

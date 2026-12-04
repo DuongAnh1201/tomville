@@ -306,7 +306,7 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 - [x] Project-doc drafts the lead turns into a PR, in core and CLI (#129, codex1)
 - [x] New and Edit with safe save and a clash screen (#130, claude2)
 - [x] History, restore and conflict resolving (#131, claude2)
-- [ ] Search, Move/Rename, Delete and Project-doc drafts in the app (#132, claude2)
+- [x] Search, Move/Rename, Delete and Project-doc drafts in the app (#132, claude2)
 - [x] Shortcut legend on `?`, generated from bindings, with footer hints (#146, codex1)
 
 **Check:** Tom runs `tmv doc` in a terminal, creates `notes/check.md` in a new folder and edits its Repro section while an agent edits another section through `tmv doc edit`: both survive and the app shows the agent's change live. Both editing the same section opens the clash screen; merging with markers then resolving in the app clears it. History shows every change and restores an old version. Search finds a word and opens its section; rename and delete then restore keep the history. Editing `README.md` in the app saves a draft, leaves the file unchanged, and the lead's `tmv watch` reports it.

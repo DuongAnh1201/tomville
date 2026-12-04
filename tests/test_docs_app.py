@@ -281,7 +281,7 @@ def test_new_doc_in_a_new_folder(plan: Path) -> None:
     assert said[-1] == f'Created {path}.'
 
 
-def test_new_project_doc_is_refused_until_drafts(plan: Path) -> None:
+def test_new_project_doc_is_refused_it_needs_a_branch(plan: Path) -> None:
     async def body(app: DocsApp, pilot: Pilot) -> Any:
         await pilot.press('n')
         await pilot.pause()
@@ -292,7 +292,8 @@ def test_new_project_doc_is_refused_until_drafts(plan: Path) -> None:
         await pilot.pause()
         return app.said
 
-    assert '#132' in play(plan, body)[-1]
+    said = play(plan, body)[-1]
+    assert 'branch' in said and 'draft' in said
     assert not (plan / 'draft.md').exists()
 
 
@@ -424,17 +425,19 @@ def test_unsaved_text_asks_before_quit_and_close(plan: Path) -> None:
     assert (plan / 'notes/plan.md').read_text() == NOTE
 
 
-def test_project_docs_are_read_only_for_now(plan: Path) -> None:
+def test_project_docs_edit_as_a_draft(plan: Path) -> None:
     async def body(app: DocsApp, pilot: Pilot) -> Any:
         await app.choose('project')
         app.query_one('#list', Tree).select_node(node(app, 'README.md'))
         await pilot.pause()
+        title = str(app.query_one('#doc-title').render())
         await pilot.press('e')
         await pilot.pause()
-        return app.screen is app.screen_stack[0], app.said[-1], str(app.query_one('#doc-title').render())
+        editor = app.screen
+        return isinstance(editor, Editor) and editor.whole == '# Readme\n', title, str(editor.query_one('#edit-title').render())
 
-    stayed, said, title = play(plan, body)
-    assert stayed and '#132' in said and 'read-only' in title
+    draft_editor, title, edit_title = play(plan, body)
+    assert draft_editor and 'edits become a draft' in title and 'as a draft for a PR' in edit_title
 
 
 def test_writers_since(plan: Path) -> None:

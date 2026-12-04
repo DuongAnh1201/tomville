@@ -224,7 +224,7 @@ def doc_command(args: argparse.Namespace, project: Path, settings: OfficeSetting
         if not (sys.stdin.isatty() and sys.stdout.isatty()):
             args.doc_parser.error('the following arguments are required: doc_command')  # as before the app
         from tomville.tui.docs_app import DocsApp
-        DocsApp(project, roots, keep, who=agent_from_pane() or 'tom').run()
+        DocsApp(project, roots, keep, who=agent_from_pane() or 'tom', lead=settings.lead or 'claude').run()
         return 0
     who = agent_from_pane() or getattr(args, 'as_name', None) or 'tom'
     try:
