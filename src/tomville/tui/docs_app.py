@@ -22,6 +22,7 @@ from textual.widgets.option_list import Option
 from tomville.core import docs
 from tomville.tui.docs_edit import Ask, Editor, NewDoc
 from tomville.tui.docs_history import History, Resolve
+from tomville.tui.docs_shortcuts import KEYS, Shortcuts
 
 POLL_SECONDS = 2.0  # gentle on the tablet: one log stat and a walk of notes/ per poll
 EMPTY = '*Pick a doc from the list on the left.*'
@@ -91,6 +92,7 @@ class DocsApp(App):
     #viewer MarkdownTableOfContents { max-width: 32; }
     """
     BINDINGS = [
+        KEYS,
         Binding('slash', "soon('Search')", 'Search'),
         Binding('n', 'new', 'New'),
         Binding('e', 'edit', 'Edit'),
@@ -125,7 +127,7 @@ class DocsApp(App):
             with Vertical():
                 yield Static(id='doc-title')
                 yield DocViewer(EMPTY, id='viewer', open_links=False, show_table_of_contents=False)
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     async def on_mount(self) -> None:
         await self.choose('notes')
@@ -383,6 +385,12 @@ class DocsApp(App):
     async def edited(self, _: object) -> None:
         await self.action_refresh()
         self.query_one('#list', Tree).focus()
+
+    def action_shortcuts(self) -> None:
+        if isinstance(self.screen, Shortcuts):
+            self.pop_screen()
+        else:
+            self.push_screen(Shortcuts())
 
     def action_soon(self, what: str) -> None:
         self.notify(f'{what} is coming soon.', timeout=3)

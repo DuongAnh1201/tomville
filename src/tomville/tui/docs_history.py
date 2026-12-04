@@ -16,11 +16,12 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen, Screen
-from textual.widgets import Button, Footer, Label, OptionList, Static, TextArea
+from textual.widgets import Button, Footer, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from tomville.core import docs
 from tomville.tui.docs_edit import Ask, Clash
+from tomville.tui.docs_shortcuts import KEYS, KeysTextArea as TextArea
 
 if TYPE_CHECKING:
     from tomville.tui.docs_app import Place
@@ -121,6 +122,7 @@ class History(Screen):
     History #change { width: 1fr; height: 1fr; padding: 0 1; }
     """
     BINDINGS = [
+        KEYS,
         Binding('r', 'restore', 'Restore this version'),
         Binding('escape', 'close', 'Close'),
     ]
@@ -136,7 +138,7 @@ class History(Screen):
             yield OptionList(id='entries')
             with VerticalScroll(id='change'):
                 yield Static(id='change-text')
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.load()
@@ -296,7 +298,7 @@ class EditPiece(ModalScreen):
     EditPiece TextArea { height: 1fr; }
     EditPiece Horizontal { height: auto; }
     """
-    BINDINGS = [Binding('ctrl+s', 'use', 'Use this', priority=True), Binding('escape', 'cancel', 'Cancel', priority=True)]
+    BINDINGS = [KEYS, Binding('ctrl+s', 'use', 'Use this', priority=True), Binding('escape', 'cancel', 'Cancel', priority=True)]
 
     def __init__(self, text: str) -> None:
         super().__init__()
@@ -309,6 +311,7 @@ class EditPiece(ModalScreen):
             with Horizontal():
                 yield Button('Use this', id='use', variant='primary', compact=True)
                 yield Button('Cancel', id='cancel', compact=True)
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.query_one('#piece', TextArea).focus()
@@ -336,7 +339,7 @@ class Resolve(Screen):
     Resolve .choices { height: auto; }
     Resolve .choices Button { margin-right: 1; }
     """
-    BINDINGS = [Binding('ctrl+s', 'resolve', 'Resolve', priority=True), Binding('escape', 'close', 'Close', priority=True)]
+    BINDINGS = [KEYS, Binding('ctrl+s', 'resolve', 'Resolve', priority=True), Binding('escape', 'close', 'Close', priority=True)]
 
     def __init__(self, place: Place, rel: str, version: str, text: str, ours_by: str = '') -> None:
         super().__init__()
@@ -366,7 +369,7 @@ class Resolve(Screen):
                         for action, label in (('ours', 'Keep ours'), ('theirs', 'Keep theirs'),
                                               ('both', 'Keep both'), ('edit', 'Write it…')):
                             yield Button(label, id=f'{action}-{i}', compact=True)
-        yield Footer()
+        yield Footer(show_command_palette=False)
 
     def on_mount(self) -> None:
         self.show_title()
