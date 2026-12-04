@@ -219,9 +219,13 @@ Safe edits (nobody silently overwrites anybody):
 - The write takes a lock (`flock` on a file in `.tomville/doc-locks/`), writes a temp file, `fsync`s and `os.replace`s it. The text of every version you read or write is kept by tag in `.tomville/doc-objects/` (also the history for the change log).
 - File unchanged since `TAG`: written. Changed by someone else (an agent, or Tom saving in any editor, which needs no lock): your edit is merged against the new content when the changes touch different lines. Same lines: refused with exit code 3 and the other change shown; read again and redo it.
 - `--merge` writes git-style markers (`<<<<<<< ours` / `=======` / `>>>>>>> theirs`) instead and marks the doc **conflicted**. Every `edit` is refused until the markers are fixed and `tmv doc resolve PATH` passes.
+- `tmv doc search TEXT [DIR]` finds literal text in titles and content, ignoring case (default `notes/`). Each hit has its path, heading path, line number and matching line; `--json` returns these as `path`, `section`, `line` and `text`.
+- `tmv doc move PATH NEW_PATH` creates missing folders and refuses an existing target. History, kept versions and conflict state follow the doc to its new path. Project docs use the caller's checkout; Team notes use the shared main checkout.
+- `tmv doc delete PATH` keeps the final version and logs the deletion. `tmv doc log PATH` still shows its history and tags; `tmv doc revert PATH TAG` restores it as a new logged change. Omit `--base` when restoring a deleted doc. The final version is kept under the normal retention policy.
+
 Change log:
 
-- Every `doc new`, `edit`, `resolve` and `revert` appends a line to `.tomville/doc-log.jsonl`: time, who, path, section, op, version before and after. *Who* is the agent whose herdr pane runs the command (as `tmv task` finds it), else `--as NAME`, else `tom`.
+- Every `doc new`, `edit`, `resolve`, `revert`, `move` and `delete` appends a line to `.tomville/doc-log.jsonl`: time, who, path, section, op, version before and after. *Who* is the agent whose herdr pane runs the command (as `tmv task` finds it), else `--as NAME`, else `tom`.
 - A save made outside tmv (Tom's editor) moves the hash with no log line. The next doc command that sees it logs it as `tom (editor)`; the first `doc read` of a doc records a starting `seen` line so later outside edits can be told apart.
 - `tmv doc list` takes last editor and last change from the log (git, then file time, for docs not in it yet).
 - Old versions live in `.tomville/doc-objects/`. The last `[docs] keep_versions` (default 50) versions of each doc are kept; versions that were read but never logged expire after a week.
@@ -230,7 +234,7 @@ Change log:
 
 The team sees doc changes:
 
-- **`tmv watch`** also exits when the doc log gets a new entry or someone saves a file in `notes/` outside tmv (new files too). It prints `Doc notes/plan.md changed by codex1 · section Rollout` (`created by`, `reverted by`, `resolved conflicts in` for the other operations). The lead handles it like a board change. Changes the watching agent made itself are skipped. The first run is a silent baseline; its state is `.tomville/watch-docs.json`.
+- **`tmv watch`** also exits when the doc log gets a new entry or someone saves a file in `notes/` outside tmv (new files too). It prints `Doc notes/plan.md changed by codex1 · section Rollout` (`created by`, `reverted by`, `resolved conflicts in`, `moved by`, `deleted by` for the other operations). The lead handles it like a board change. Changes the watching agent made itself are skipped. The first run is a silent baseline; its state is `.tomville/watch-docs.json`.
 - **Office:** the Events panel shows `codex1 edited notes/plan.md › Rollout`, and a 📄 slides from the writer's desk (or the door, for Tom) to the shelf, the review area, and disappears.
 - **Secretary:** its emails get a `Doc changes` part (see AGENTS.md, "The secretary").
 - **Telegram** (when on): `/doc read PATH [section]` sends the text, trimmed to 3000 characters; `/doc watch PATH` pings `📄 codex1 edited notes/plan.md › Rollout` when that doc changes; `/doc unwatch PATH`, `/doc watching`. It reads only what `tmv doc read` may read.
@@ -634,13 +638,16 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
 | `doc list [DIR]` | List docs with title, last editor and last change (default `notes/`) | `--json` |
+| `doc search TEXT [DIR]` | Search titles and content, ignoring case; prints path, section, line number and matching line (default `notes/`) | `--json` |
+| `doc move PATH NEW_PATH` | Move or rename a doc and its history; refuses an existing target | `--as NAME`, `--json` |
+| `doc delete PATH` | Recoverably delete a doc; prints the tag to restore with `doc revert` | `--as NAME`, `--json` |
 | `doc read PATH` | Print a doc and its version tag (a short content hash of the whole file) | `--section "A > B"` (that heading down to the next one of the same or higher level), `--json` |
 | `doc new PATH` | Create a doc from a small template; refuses if it exists | `--title TEXT` (required), `--json` |
-| `doc edit PATH` | Edit a doc or one section, new text on stdin. `--base TAG` is the version you read; if the file changed meanwhile, the edit is 3-way merged. Overlapping changes are refused (exit 3, shows the other change). `tmv doc new` and `edit` are the only write paths | `--section "A > B"`, `--base TAG` (required), `--replace` (default; give the section's heading line too) / `--append`, `--merge` (write conflict markers instead of refusing), `--as NAME`, `--json` |
+| `doc edit PATH` | Edit a doc or one section, new text on stdin. `--base TAG` is the version you read; if the file changed meanwhile, the edit is 3-way merged. Overlapping changes are refused (exit 3, shows the other change). | `--section "A > B"`, `--base TAG` (required), `--replace` (default; give the section's heading line too) / `--append`, `--merge` (write conflict markers instead of refusing), `--as NAME`, `--json` |
 | `doc resolve PATH` | Clear the conflicted mark once no `<<<<<<<` / `>>>>>>>` lines are left | `--json` |
 | `doc log PATH` | Who changed what: time, who, operation, section, version before → after | `-n N` (last N, default 20; 0 = all), `--json` |
 | `doc diff PATH` | Unified diff from a stored version to the file now | `--since TAG` (default: the version before the latest change), `--json` |
-| `doc revert PATH TAG` | Restore an old version as a **new** edit: same lock, merge and conflict rules as `edit`, logged | `--base TAG`, `--merge`, `--as NAME` |
+| `doc revert PATH TAG` | Restore a deleted doc, or an old version as a **new** edit: same lock, merge and conflict rules as `edit`, logged | `--base TAG`, `--merge`, `--as NAME` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
 | `down [NAME] [--office \| --agents] [--yes]` | Default/`--office`: close only the office. `NAME`: one owned agent. `--agents`: confirm, then stop all ville agents and the office; pre-existing panes and the caller stay | |
 | `setup launcher KIND` | Write a `~/.local/bin` wrapper that runs the real binary, so herdr can detect it (asks first) | |

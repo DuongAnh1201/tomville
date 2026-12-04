@@ -1,7 +1,9 @@
 """Shared Markdown docs: safe paths, headings, section addressing, version tags. No UI code."""
+from contextlib import ExitStack
 from dataclasses import dataclass
 import datetime as dt
 import difflib
+import errno
 import fcntl
 import hashlib
 import json
@@ -223,6 +225,91 @@ def list_docs(root, names, folder=NOTES, state_root=None, keep=DEFAULT_KEEP):
     return docs
 
 
+def search_docs(root, names, text, folder=NOTES):
+    """Case-insensitive literal matches, one result per line with its heading path."""
+    if not text.strip():
+        raise DocError('search text must not be empty')
+    root = root.resolve()
+    start = (root / folder).resolve()
+    if not start.is_relative_to(root):
+        raise DocError(f'{folder}: outside the project')
+    if not any(start.is_relative_to(r) or r.is_relative_to(start) for r in doc_roots(root, names)):
+        raise DocError(f'{folder}: not under a docs root')
+    if start.exists() and not start.is_dir():
+        raise DocError(f'{folder}: not a folder')
+    found, seen = [], set()
+    for real, body in _walk_docs(root, names, start):
+        if real in seen:
+            continue
+        seen.add(real)
+        headings = parse_headings(body)
+        for number, line in enumerate(body.splitlines()):
+            if text.casefold() in line.casefold():
+                heading = next((h for h in reversed(headings) if h.line <= number < h.end), None)
+                found.append(dict(path=relative(root, real), section=' > '.join(heading.path) if heading else None,
+                                  line=number + 1, text=line))
+    return found
+
+
+def move_doc(root, names, path, new_path, *, new_root=None, state_root=None, who='tom', keep=DEFAULT_KEEP):
+    """Move a doc without replacing a target; history and conflict state follow it."""
+    new_root, state_root = new_root or root, state_root or root
+    real = resolve_doc(root, names, path)
+    target = resolve_doc(new_root, names, new_path, must_exist=False)
+    rel, new_rel = relative(root, real), relative(new_root, target)
+    with ExitStack() as locks:
+        for folder, name in sorted({(root.resolve(), rel), (new_root.resolve(), new_rel)}):
+            locks.enter_context(_Lock(folder, name))
+        # Recheck after taking both locks, including dangling links at the target.
+        real = resolve_doc(root, names, path)
+        target = resolve_doc(new_root, names, new_path, must_exist=False)
+        raw = Path(new_path).expanduser()
+        raw = raw if raw.is_absolute() else new_root / raw
+        if target.exists() or raw.is_symlink():
+            raise DocError(f'{new_path}: already exists')
+        text = real.read_bytes().decode('utf-8')
+        observe(root, state_root, rel, text, keep=keep, baseline=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        # link publishes the complete file atomically and refuses a racing target.
+        try:
+            try:
+                os.link(real, target)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                # Stage on the target filesystem, then publish there without overwriting.
+                write_atomic(target, text, replace=False)
+        except FileExistsError as exc:
+            raise DocError(f'{new_path}: already exists') from exc
+        except OSError as exc:
+            raise DocError(f'{path}: could not move to {new_path}: {exc.strerror or exc}') from exc
+        real.unlink()
+        mark = _mark(root, rel)
+        if mark.exists():
+            dest_mark = _mark(new_root, new_rel)
+            dest_mark.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(mark, dest_mark)
+        tag = version_tag(text)
+        record(state_root, who, new_rel, None, 'move', tag, tag, keep, from_path=rel)
+    return dict(path=new_rel, from_path=rel, version=tag)
+
+
+def delete_doc(root, names, path, *, state_root=None, who='tom', keep=DEFAULT_KEEP):
+    """Keep the final version and history before removing the working file."""
+    state_root = state_root or root
+    real = resolve_doc(root, names, path)
+    rel = relative(root, real)
+    with _Lock(root, rel):
+        real = resolve_doc(root, names, path)
+        text = real.read_bytes().decode('utf-8')
+        observe(root, state_root, rel, text, keep=keep, baseline=True)
+        tag = store_object(state_root, text)
+        real.unlink()
+        record(state_root, who, rel, None, 'delete', tag, '', keep)
+        _mark(root, rel).unlink(missing_ok=True)
+    return dict(path=rel, version=tag, deleted=True)
+
+
 def read_doc(root, names, path, section=None, state_root=None, keep=DEFAULT_KEEP):
     real = resolve_doc(root, names, path)
     rel = relative(root, real)
@@ -303,7 +390,7 @@ def load_object(state_root, tag):
         raise DocError(f'bad version tag {tag!r}: use the tag `tmv doc read` printed')
     path = Path(state_root) / '.tomville/doc-objects' / tag
     try:
-        return path.read_text(encoding='utf-8')
+        return path.read_bytes().decode('utf-8')
     except OSError as exc:
         raise DocError(f'unknown version {tag}: read the doc again and use its new tag') from exc
 
@@ -336,7 +423,7 @@ class _Lock:
         self.stream.close()  # closing releases the lock
 
 
-def write_atomic(path, text):
+def write_atomic(path, text, *, replace=True):
     temporary = path.with_name(f'.{path.name}.{os.getpid()}.tmp')
     try:
         with open(temporary, 'w', encoding='utf-8') as stream:
@@ -345,7 +432,10 @@ def write_atomic(path, text):
             os.fsync(stream.fileno())
         if path.exists():
             os.chmod(temporary, path.stat().st_mode & 0o777)
-        os.replace(temporary, path)
+        if replace:
+            os.replace(temporary, path)
+        else:
+            os.link(temporary, path)  # publish complete content without replacing a racing writer
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -551,6 +641,8 @@ def log_entries(state_root):
 def log_by_path(state_root):
     grouped = {}
     for entry in log_entries(state_root):
+        if entry.get('op') == 'move' and isinstance(entry.get('from_path'), str) and entry['from_path'] != entry['path']:
+            grouped[entry['path']] = grouped.pop(entry['from_path'], [])
         grouped.setdefault(entry['path'], []).append(entry)
     return grouped
 
@@ -603,9 +695,14 @@ def prune_objects(state_root, keep=DEFAULT_KEEP):
 
 
 def _observed(root, names, path, state_root, keep):
-    real = resolve_doc(root, names, path)
+    real = resolve_doc(root, names, path, must_exist=False)
     rel = relative(root, real)
     with _Lock(root, rel):
+        if not real.exists():
+            entries = log_by_path(state_root).get(rel, [])
+            if entries and entries[-1]['op'] == 'delete':
+                return rel, ''
+            raise DocError(f'{path}: no such doc')
         text = real.read_text(encoding='utf-8')
         observe(root, state_root, rel, text, keep=keep)
     return rel, text
@@ -634,7 +731,28 @@ def diff_doc(root, names, path, since=None, state_root=None, keep=DEFAULT_KEEP):
 def revert_doc(root, names, path, to_tag, *, base_tag=None, merge=False, state_root=None, who='tom', keep=DEFAULT_KEEP):
     """Restore an old version as a new edit: same lock, merge and conflict rules as `edit`, logged."""
     state_root = state_root or root
+    real = resolve_doc(root, names, path, must_exist=False)
     old = load_object(state_root, to_tag)
+    rel = relative(root, real)
+    with _Lock(root, rel):
+        if not real.exists():
+            entries = log_by_path(state_root).get(rel, [])
+            if not entries or entries[-1]['op'] != 'delete':
+                raise DocError(f'{path}: no deleted doc to restore')
+            if base_tag is not None:
+                raise DocConflict(f'{rel} was deleted; omit --base to restore it explicitly')
+            real.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                write_atomic(real, old, replace=False)
+            except FileExistsError as exc:
+                raise DocConflict(f'{rel} was recreated; read it again before reverting') from exc
+            record(state_root, who, rel, None, 'revert', '', to_tag, keep, to=to_tag)
+            if MARKERS.search(old):
+                mark = _mark(root, rel)
+                mark.parent.mkdir(parents=True, exist_ok=True)
+                mark.write_text(json.dumps({'path': rel, 'conflicts': len(MARKERS.findall(old))}))
+            return dict(path=rel, version=to_tag, merged=False, conflicted=is_conflicted(root, rel),
+                        conflicts=len(MARKERS.findall(old)), written=True)
     if base_tag is None:
         base_tag = version_tag(resolve_doc(root, names, path).read_bytes())
     return edit_doc(root, names, path, base_tag, old, merge=merge, state_root=state_root, who=who, keep=keep,
@@ -643,7 +761,7 @@ def revert_doc(root, names, path, to_tag, *, base_tag=None, merge=False, state_r
 
 # --- noticing changes: the watcher, the office, Telegram ------------------------------------
 
-VERBS = {'new': 'created', 'edit': 'changed', 'revert': 'reverted', 'resolve': 'resolved conflicts in'}
+VERBS = {'new': 'created', 'edit': 'changed', 'revert': 'reverted', 'resolve': 'resolved conflicts in', 'move': 'moved', 'delete': 'deleted'}
 
 
 def scan_outside(root, names, folder=NOTES, state_root=None, keep=DEFAULT_KEEP, baseline=False):
@@ -716,7 +834,7 @@ def change_line(entry):
 
 def event_text(entry):
     """`codex1 edited notes/plan.md › Rollout` for the office Events panel."""
-    verb = {'new': 'created', 'revert': 'reverted', 'resolve': 'resolved'}.get(entry['op'], 'edited')
+    verb = {'new': 'created', 'revert': 'reverted', 'resolve': 'resolved', 'move': 'moved', 'delete': 'deleted'}.get(entry['op'], 'edited')
     text = f"{entry['who']} {verb} {entry['path']}"
     if entry.get('section'):
         text += ' › ' + ' › '.join(part.strip() for part in str(entry['section']).split(SEPARATOR))
