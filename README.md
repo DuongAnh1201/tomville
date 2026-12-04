@@ -205,6 +205,8 @@ it becomes unreadable. `--board PATH` selects another Markdown file.
 
 Agents and Tom share Markdown docs. **Project docs** (README, `docs/`, `AGENTS.md`, any `.md` in the repo) change through the normal branch, PR and review. **Team notes** live in `notes/` of the project's main checkout, outside branches; every worktree finds it through `git rev-parse --git-common-dir`, and notes are edited live.
 
+**The Docs app.** Run `tmv doc` with no subcommand in a terminal to browse docs without commands or version tags. Pick a place on the left: *Team notes* (`notes/`) or *Project docs* (the other `[docs] roots`); the header always shows the place and its real folder. The list shows only `.md` docs with their title, last editor and last change; folders open and close; ⚠ marks a conflicted doc. Opening a doc shows it formatted, with an outline of its sections to jump to. The list and the open doc refresh on their own when someone edits through `tmv doc` or saves a file in `notes/`; `r` refreshes by hand. Keys: `/` search, `n` new, `e` edit, `h` history (coming in the next M21 steps), `q` quit. Without a terminal (a pipe, a script), `tmv doc` prints its usage as before; the subcommands below stay for agents and scripts.
+
 `tmv doc` rules (safety):
 
 - Only `.md` files, only under the folders in `[docs] roots` (default `[".", "notes"]`: the repo and `notes/`), never outside the project, and never through a symlink that points out of it.

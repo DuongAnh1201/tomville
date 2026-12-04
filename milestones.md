@@ -301,7 +301,7 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 
 Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `tmv doc` with no subcommand, run in a terminal, opens it: choose a place (Team notes or Project docs), list, open, create, edit, search, move, delete and restore docs. It shows only docs (`.md`), formatted, never code or raw Markdown. The subcommands stay for agents and scripts, and the app uses the same `core/docs.py` code, so merges, conflicts, the change log and the team's notices keep working. Project docs are saved as drafts the lead turns into a PR; nothing is written to `main`. Plan: #126 (approved by Tom 2026-12-04).
 
-- [ ] App shell: places, list, formatted viewer, live refresh (#127, claude2)
+- [x] App shell: places, list, formatted viewer, live refresh (#127, claude2)
 - [ ] `tmv doc search`, `move`, `delete` with restore, in core and CLI (#128, codex1)
 - [ ] Project-doc drafts the lead turns into a PR, in core and CLI (#129, codex1)
 - [ ] New and Edit with safe save and a clash screen (#130, claude2)
