@@ -304,7 +304,7 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 - [x] App shell: places, list, formatted viewer, live refresh (#127, claude2)
 - [x] `tmv doc search`, `move`, `delete` with restore, in core and CLI (#128, codex1)
 - [x] Project-doc drafts the lead turns into a PR, in core and CLI (#129, codex1)
-- [ ] New and Edit with safe save and a clash screen (#130, claude2)
+- [x] New and Edit with safe save and a clash screen (#130, claude2)
 - [ ] History, restore and conflict resolving (#131, claude2)
 - [ ] Search, Move/Rename, Delete and Project-doc drafts in the app (#132, claude2)
 

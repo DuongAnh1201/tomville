@@ -36,6 +36,11 @@ Issues = "https://github.com/DuongAnh1201/tomville/issues"
 tomville = "tomville.cli:main"
 tmv = "tomville.cli:main"
 
+[project.optional-dependencies]
+syntax = [
+    "textual[syntax]>=8.2.8",
+]
+
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
