@@ -8,7 +8,8 @@ import sys
 import tempfile
 import time
 
-from tomville.core import docs
+from tomville.core import docs, drafts
+from tomville.core.settings import OfficeSettings
 from tomville.core.commands import run_command
 from tomville.core.ville import github_repo
 
@@ -155,8 +156,8 @@ def changes(previous, current):
     return found
 
 
-def doc_changes(project, settings, *, me=None):
-    """New doc-log entries since the last call, after logging outside saves in notes/.
+def doc_changes(project: Path, settings: OfficeSettings, *, me: str | None = None) -> list[dict[str, object]]:
+    """New live doc changes and draft saves since the last call.
 
     The first call (no saved offset) is a silent baseline, like the GitHub one.
     """
@@ -164,23 +165,33 @@ def doc_changes(project, settings, *, me=None):
     try:
         data = json.loads(path.read_text())
         offset = data['offset'] if isinstance(data.get('offset'), int) and data['offset'] >= 0 else None
+        draft_offset = data.get('draft_offset')
+        if not isinstance(draft_offset, int) or draft_offset < 0:
+            draft_offset = None
     except (OSError, ValueError, KeyError, TypeError):
-        offset = None
+        offset, draft_offset = None, None
     names, keep = settings.docs_roots, settings.docs_keep
     docs.scan_outside(project, names, docs.NOTES, project, keep, baseline=offset is None)
     if offset is None:
         found, offset = [], docs.log_size(project)
     else:
         found, offset = docs.read_log_since(project, offset)
+    if draft_offset is None:
+        saved, draft_offset = [], drafts.log_size(project)
+    else:
+        saved, draft_offset = drafts.read_log_since(project, draft_offset)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + '.tmp')
-    temporary.write_text(json.dumps(dict(version=1, offset=offset)))
+    temporary.write_text(json.dumps(dict(version=1, offset=offset, draft_offset=draft_offset)))
     temporary.replace(path)
     # What the watching agent wrote itself is not news to it.
-    return [dict(entry, kind='doc', action=entry['op']) for entry in found if entry['who'] != me]
+    return ([dict(entry, kind='doc', action=entry['op']) for entry in found if entry['who'] != me]
+            + [entry for entry in saved if entry['who'] != me])
 
 
-def format_change(change):
+def format_change(change: dict[str, object]) -> str:
+    if change['kind'] == 'draft':
+        return drafts.change_line(change)
     if change['kind'] == 'doc':
         return docs.change_line(change)
     label = 'PR' if change['kind'] == 'pr' else 'Issue'
@@ -190,8 +201,8 @@ def format_change(change):
     if change['fork']:
         flags.append('fork')
     suffix = ' [' + ', '.join(flags) + ']' if flags else ''
-    action = change['action'].replace('_', ' ')
-    detail = ': ' + change['detail'] if change['detail'] else ''
+    action = str(change['action']).replace('_', ' ')
+    detail = f": {change['detail']}" if change['detail'] else ''
     # A title is untrusted text; one change must stay on one terminal line.
     line = f'{label} #{change["number"]} {action}{detail}{suffix} · {change["title"]} · {change["url"]}'
     return ' '.join(re.sub(r'[\x00-\x1f\x7f-\x9f]', ' ', line).split())

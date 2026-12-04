@@ -74,6 +74,8 @@ Post it with `gh issue comment N --body-file <file>`:
 
 ## For the lead
 
+- Handle `Draft PATH saved by WHO` notices like a PR request: inspect with `tmv doc draft show ID`, apply with `tmv doc draft apply ID` on a branch, review/test and open an issue-linked PR; drop the draft after handling it.
+
 GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board] watch = true`, keep `tmv watch` running in the background at all times. It checks GitHub every `[board] check_seconds`, exits with one line per change, and remembers its baseline in the ignored `.tomville/watch.json`. After handling a change, restart it immediately when enabled. With watching off, there is no requirement to run it; manual `tmv watch` still works. Telegram pings are independent of this setting.
 
 - Team PR: check conflicts, review/test and merge when ready using the steps below.

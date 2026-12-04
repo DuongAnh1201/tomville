@@ -1,4 +1,5 @@
 import asyncio
+from pathlib import Path
 
 import pytest
 from textual.widgets import OptionList, Tree
@@ -165,13 +166,14 @@ async def _with_roots(project, roots, body):
         return await body(app, pilot)
 
 
-def test_doc_without_tty_prints_usage_as_before(tmp_path, capsys, monkeypatch):
+def test_doc_without_tty_prints_usage_as_before(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('TOMVILLE_CONFIG', str(tmp_path / 'user.toml'))
     with pytest.raises(SystemExit) as exit:
         main(['doc', '-C', str(tmp_path)])
     assert exit.value.code == 2
     err = capsys.readouterr().err
-    assert '{list,search,move,delete,read,new,edit,resolve,log,diff,revert}' in err and 'required: doc_command' in err
+    assert '{list,search,move,delete,read,new,edit,resolve,log,diff,revert,drafts,draft}' in err and 'required: doc_command' in err
 
 
 def test_doc_in_a_terminal_opens_the_app(tmp_path, monkeypatch):

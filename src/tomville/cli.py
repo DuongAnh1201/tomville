@@ -13,7 +13,7 @@ import time
 from tomville import __version__
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.events import EventReader
-from tomville.core.settings import config_path, load_settings, read_toml, write_config_value
+from tomville.core.settings import OfficeSettings, config_path, load_settings, read_toml, write_config_value
 
 
 def common_options(parser):
@@ -39,7 +39,7 @@ def common_options(parser):
     parser.add_argument('--still', action='store_true', default=argparse.SUPPRESS, help='jump directly to target positions')
 
 
-def build_parser():
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog='tomville', description='A retro game view of your agent team, built on top of herdr.')
     parser.add_argument('-V', '--version', action='version', version=f'tomville {__version__}')
     common_options(parser)
@@ -172,6 +172,26 @@ def build_parser():
     doc_revert.add_argument('tag', metavar='TAG')
     doc_revert.add_argument('--base', metavar='TAG', help='the version you last read (default: the file now)')
     doc_revert.add_argument('--merge', action='store_true', help='on overlapping changes, write conflict markers instead of refusing')
+    doc_drafts = docs.add_parser('drafts', help='list open Project-doc drafts for the lead')
+    common_options(doc_drafts)
+    doc_draft = docs.add_parser('draft', help='save, inspect, drop or apply a Project-doc draft')
+    common_options(doc_draft)
+    draft_commands = doc_draft.add_subparsers(dest='draft_command', required=True)
+    draft_save = draft_commands.add_parser('save', help='save new text from stdin without changing the Project doc')
+    common_options(draft_save)
+    draft_save.add_argument('path')
+    draft_save.add_argument('--base', required=True, metavar='TAG', help='the version tag from doc read')
+    draft_show = draft_commands.add_parser('show', help='show the diff against the saved base')
+    common_options(draft_show)
+    draft_show.add_argument('id', metavar='ID')
+    draft_drop = draft_commands.add_parser('drop', help='remove an open draft')
+    common_options(draft_drop)
+    draft_drop.add_argument('id', metavar='ID')
+    draft_apply = draft_commands.add_parser('apply', help='merge a draft into this branch checkout; refuses main')
+    common_options(draft_apply)
+    draft_apply.add_argument('id', metavar='ID')
+    for writer in (draft_save, draft_apply):
+        writer.add_argument('--as', dest='as_name', metavar='NAME', help='writer when no herdr pane tells (default: tom)')
     for writer in (doc_new, doc_edit, doc_resolve, doc_revert, doc_move, doc_delete):
         writer.add_argument('--as', dest='as_name', metavar='NAME', help='who is writing when no herdr pane tells (default: tom)')
     return parser
@@ -194,8 +214,8 @@ def output(value, args, text=None):
         print(text if text is not None else value, flush=True)
 
 
-def doc_command(args, project, settings):
-    from tomville.core import docs
+def doc_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
+    from tomville.core import docs, drafts
 
     from tomville.core.tasks import agent_from_pane
 
@@ -213,6 +233,23 @@ def doc_command(args, project, settings):
             rows = docs.list_docs(root, roots, args.dir, state, keep)
             lines = [f"{r['path']}  {r['title']}  ({r['editor'] or '-'}, {r['changed']})  {r['version']}" + ('  CONFLICTED' if r['conflicted'] else '') for r in rows]
             output(rows, args, '\n'.join(lines) or f'no docs in {args.dir}')
+        elif args.doc_command == 'drafts':
+            rows = drafts.list_drafts(project, roots)
+            output(rows, args, '\n'.join(f"{r['id']}  {r['path']}  ({r['who']}, {r['time']})" for r in rows) or 'no open drafts')
+        elif args.doc_command == 'draft':
+            if args.draft_command == 'save':
+                result = drafts.save_draft(project, roots, args.path, args.base, sys.stdin.read(), who,
+                                           lead=settings.lead or 'claude')
+                output(result, args, f"saved draft {result['id']} for {result['path']}; the lead will apply it on a branch for a PR")
+            elif args.draft_command == 'show':
+                result = drafts.show_draft(project, roots, args.id)
+                output(result, args, result['diff'].rstrip('\n') or 'no difference from base')
+            elif args.draft_command == 'drop':
+                result = drafts.drop_draft(project, roots, args.id)
+                output(result, args, f"dropped draft {result['id']} for {result['path']}")
+            else:
+                result = drafts.apply_draft(project, roots, args.id, who=who, keep=keep)
+                output(result, args, f"applied draft {result['id']} to {result['path']} (version {result['version']}); open a PR, then drop the draft after it is handled")
         elif args.doc_command == 'search':
             root, _ = docs.locate(project, args.dir)
             rows = docs.search_docs(root, roots, args.text, args.dir)
