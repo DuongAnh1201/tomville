@@ -239,4 +239,16 @@ This project runs as a Tomville team office. The rules for agents:
 - Lead only: with `[board] watch = true`, keep `tmv watch` running in the background. It polls every `[board] check_seconds` and exits on changes; handle them and restart it.
 - Lead only: team PR → check conflicts, review/test and merge when ready; outside/fork/unverified PR → review and report to Tom via Telegram/email, never merge without Tom’s approval; new issue → label and assign, or ask Tom.
 - Work items are GitHub issues. Use `tmv task new "title"`, `tmv task take N`, `tmv task move N review` and `tmv task list` instead of long `gh` commands.
+- Messages starting with `📱 Tom (Telegram):` come from Tom's phone. The lead answers with `tmv reply "text"`; keep replies short.
+- Agents not in `[telegram] from` never use `tmv reply`.
+
+### Secretary
+
+`secretary` is the secretary. Only the lead (`claude`) sends it work, with `tmv send secretary "…"`. `secretary` writes no code, reviews or merges nothing, commits nothing and prompts no other agent. It does only this:
+
+- **File issues** when the lead asks: `gh issue create --title "<title>" --body-file <file> --label status:todo --label agent:<who>`. The body says what to do and lists what it waits on (`Waits on #N`). No `agent:` label when the lead did not say who.
+- **Email the user** at each step the lead reports, only to **tomnguyen6766@gmail.com**, never to any other address, with your own email tool (for example a Gmail connector). Subjects: `[tomville] Review #N: <title>` (PR opened), `[tomville] Merged #N: <title>`, `[tomville] Blocked #N: <title>`, `[tomville] Milestone <name> done`, `[tomville] Doc changes: <path>`. Get the facts from `gh pr view P --json title,body,files,url`, `gh pr diff P` and `gh issue view N --comments`; every email about a PR says what changed and lists each file with what changed in it, and copies the worker's summary comment in full. Write plain text with bold and italic only, never raw Markdown (no `#`, `**`, backticks, `|` tables). Without an email tool, do not find another way: report `BLOCKED` (Telegram still works).
+- **Telegram:** send the same content with `tmv reply "<b>subject</b> …"` (only `<b>` and `<i>`), then `tmv reply --diff P` for a PR.
+- Finish every request with one line: `DONE: …` or `BLOCKED: <what is wrong and what you need>`.
+- The lead tells `secretary` at each step, naming who did the work: `tmv send secretary "Review: #N, PR #P by <agent>. Email the user."`, and the same with `Merged:`, `Blocked: #N by <agent>: <its BLOCKED line>`, `Milestone <name> done: #A, #B` and `Doc changes: <the Doc lines from tmv watch>`.
 <!-- tomville:end -->
