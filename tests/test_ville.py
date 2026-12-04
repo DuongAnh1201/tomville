@@ -56,9 +56,9 @@ def wizard(tmp_path, *agent_answers, tail=('dog', 'sheep', 'cat', 'tasks-md', '3
     return ville.ask_answers(tmp_path, None, ask)
 
 
-def test_agent_defaults_with_a_secretary(tmp_path, monkeypatch):
+def test_agent_defaults_with_a_secretary(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ville, 'run_command', lambda args, project: 'tom@example.com\n')
-    a = wizard(tmp_path, *[None] * 8, None, None, tail=(None,) * 4 + ('tasks-md', '30', 'yes', None))
+    a = wizard(tmp_path, *[None] * 8, None, None, None, None, tail=(None,) * 4 + ('tasks-md', '30', 'yes', None))  # yes, kind, model, email
     assert list(a.agent_specs) == ['boss', 'w1', 'w2', 'secretary']
     assert a.agent_specs['boss'] == {'kind': 'claude', 'model': '', 'place': 'here'}
     assert a.agent_specs['w1'] == {'kind': 'codex', 'model': '', 'place': 'worktree'}
@@ -138,7 +138,7 @@ def test_no_labels_for_a_tasks_md_board(isolated):
     assert isolated == []
 
 
-def test_rules_are_created_appended_and_refreshed(tmp_path):
+def test_rules_are_created_appended_and_refreshed(tmp_path: Path) -> None:
     s = make_settings()
     assert ville.install_rules(tmp_path, s) == [tmp_path / 'AGENTS.md']  # neither file: AGENTS.md
     first = (tmp_path / 'AGENTS.md').read_text()
@@ -147,9 +147,9 @@ def test_rules_are_created_appended_and_refreshed(tmp_path):
     (tmp_path / 'CLAUDE.md').write_text('# Mine\n\nkeep this')
     changed = ville.install_rules(tmp_path, make_settings(source='tasks-md'))
     assert {p.name for p in changed} == {'AGENTS.md', 'CLAUDE.md'}
-    claude = (tmp_path / 'CLAUDE.md').read_text()
-    assert claude.startswith('# Mine\n\nkeep this\n\n') and 'TASKS.md' in claude and 'tmv task' not in claude
-    assert (tmp_path / 'AGENTS.md').read_text().count(ville.RULES_START) == 1  # replaced in place
+    assert (tmp_path / 'CLAUDE.md').read_text() == '@AGENTS.md\n\n# Mine\n\nkeep this'  # imports the rules, no copy
+    agents = (tmp_path / 'AGENTS.md').read_text()
+    assert agents.count(ville.RULES_START) == 1 and 'TASKS.md' in agents and 'tmv task' not in agents  # replaced in place
 
 
 def test_hook_matches_the_one_in_claude_settings():
@@ -276,14 +276,14 @@ def test_bare_tomville_does_not_ask_without_a_terminal(tmp_path, monkeypatch):
     assert not ville.has_ville(tmp_path)
 
 
-def test_telegram_question_defaults_to_no(tmp_path):
-    ask = scripted('V', 'lead', 'boss', 'w1', *[None] * 8, 'dog', 'sheep', 'tasks-md', '30', 'yes', None)
+def test_telegram_question_defaults_to_no(tmp_path: Path) -> None:
+    ask = scripted('V', 'lead', 'boss', 'w1', *[None] * 10, 'dog', 'sheep', 'tasks-md', '30', 'yes', None)
     a = ville.ask_answers(tmp_path, None, ask)
     assert ask.asked[-1].startswith('Connect a Telegram chat to this ville?') and a.telegram is False
 
 
-def test_telegram_question_yes_and_other_shapes(tmp_path, capsys):
-    ask = scripted('V', 'lead', 'boss', 'w1', *[None] * 8, 'dog', 'sheep', 'tasks-md', '30', 'yes', 'yes')
+def test_telegram_question_yes_and_other_shapes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    ask = scripted('V', 'lead', 'boss', 'w1', *[None] * 10, 'dog', 'sheep', 'tasks-md', '30', 'yes', 'yes')
     assert ville.ask_answers(tmp_path, None, ask).telegram is True
     ask = scripted(None, 'pipeline', 'plan coder', None, None, 'tasks-md', '15', None)
     a = ville.ask_answers(tmp_path, None, ask)
@@ -339,36 +339,39 @@ def prompts(conf: OfficeSettings, project: Path) -> dict[str, str]:
     return {name: team.first_prompt(spec, 'boss', conf.agents, project) for name, spec in conf.agents.items()}
 
 
-def test_claude_only_project_gets_rules_and_prompts_in_claude_md(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tomville.core import team
-    real_which = team.shutil.which
-    monkeypatch.setattr(team.shutil, 'which', lambda name: None if name == 'codex' else real_which(name))  # no Codex here
-    (tmp_path / 'CLAUDE.md').write_text('# Mine\n')
+def test_claude_only_project_gets_agents_md_and_an_import(tmp_path: Path) -> None:
+    (tmp_path / 'CLAUDE.md').write_text('# Mine\n\n' + ville.rules_text(make_settings()))  # an old block from #141
     conf = secretary_ville()
-    assert ville.rules_file(tmp_path) == 'CLAUDE.md'
-    assert ville.install_rules(tmp_path, conf) == [tmp_path / 'CLAUDE.md']
-    assert not (tmp_path / 'AGENTS.md').exists()
-    block = (tmp_path / 'CLAUDE.md').read_text()
-    assert '### Secretary' in block and '`clerk` is the secretary' in block and 'only to **owner@example.invalid**' in block
-    assert 'Only the lead (`boss`)' in block and 'tmv send clerk "Review: #N' in block and '[Acme] Merged #N' in block
-    assert 'codex' not in block.lower()
+    assert ville.install_rules(tmp_path, conf) == [tmp_path / 'AGENTS.md', tmp_path / 'CLAUDE.md']
+    agents, claude = (tmp_path / 'AGENTS.md').read_text(), (tmp_path / 'CLAUDE.md').read_text()
+    assert agents == ville.rules_text(conf) and '### Secretary' in agents and '`clerk` is the secretary' in agents
+    assert claude == '@AGENTS.md\n\n# Mine\n' and ville.RULES_START not in claude
+    assert ville.install_rules(tmp_path, conf) == []  # idempotent
     said = prompts(conf, tmp_path)
-    assert said['clerk'].startswith(f'Read the Secretary part of the Tomville rules in CLAUDE.md in {tmp_path}.')
-    assert 'email only owner@example.invalid' in said['clerk'] and 'Only boss' in said['clerk']
-    assert said['boss'].startswith(f'Read CLAUDE.md in {tmp_path}.') and said['helper2'].startswith('Read CLAUDE.md.')
-    assert not any('AGENTS.md' in text for text in said.values())
+    assert said['clerk'].startswith(f'Read the Secretary part of the Tomville rules in AGENTS.md in {tmp_path}.')
+    assert said['boss'].startswith(f'Read AGENTS.md in {tmp_path}.') and said['helper2'].startswith('Read AGENTS.md.')
+    assert not any('CLAUDE.md' in text for text in said.values())
 
 
-@pytest.mark.parametrize('files', [('AGENTS.md',), ('AGENTS.md', 'CLAUDE.md'), ()])
-def test_agents_md_projects_keep_agents_md(tmp_path: Path, files: tuple[str, ...]) -> None:
-    for name in files:
-        (tmp_path / name).write_text('# Rules\n')
+def test_neither_file_gives_only_agents_md(tmp_path: Path) -> None:
+    assert ville.install_rules(tmp_path, secretary_ville()) == [tmp_path / 'AGENTS.md']
+    assert not (tmp_path / 'CLAUDE.md').exists()
+
+
+def test_both_files_keep_one_block_in_agents_md(tmp_path: Path) -> None:
+    (tmp_path / 'AGENTS.md').write_text('# Rules\n\n- be kind\n')
+    (tmp_path / 'CLAUDE.md').write_text('# Claude notes\n')
     conf = secretary_ville(worker_kind='codex')
-    assert ville.rules_file(tmp_path) == 'AGENTS.md'
-    ville.install_rules(tmp_path, conf)
-    assert '### Secretary' in (tmp_path / 'AGENTS.md').read_text()
-    said = prompts(conf, tmp_path)
-    assert 'rules in AGENTS.md' in said['clerk'] and said['helper2'].startswith('Read AGENTS.md.')
+    assert ville.install_rules(tmp_path, conf) == [tmp_path / 'AGENTS.md', tmp_path / 'CLAUDE.md']
+    assert (tmp_path / 'AGENTS.md').read_text() == '# Rules\n\n- be kind\n\n' + ville.rules_text(conf)
+    assert (tmp_path / 'CLAUDE.md').read_text() == '@AGENTS.md\n\n# Claude notes\n'
+    assert ville.install_rules(tmp_path, conf) == []
+
+
+def test_empty_claude_md_just_imports(tmp_path: Path) -> None:
+    (tmp_path / 'CLAUDE.md').write_text(ville.rules_text(make_settings()))
+    ville.install_rules(tmp_path, make_settings())
+    assert (tmp_path / 'CLAUDE.md').read_text() == '@AGENTS.md\n'
 
 
 def test_no_secretary_no_secretary_part() -> None:

@@ -16,7 +16,6 @@ from tomville.core.commands import run_command
 from tomville.core import leads
 from tomville.core.herdr_cli import argv, usage_hint
 from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec
-from tomville.core.ville import rules_file
 
 STATE = Path('.tomville/team.json')
 ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
@@ -113,7 +112,7 @@ def install_launcher(kind, confirm):
     return f'Wrote {path}; put ~/.local/bin first on PATH and run tmv up in a fresh pane'
 
 
-def detection(project, spec, pane=None, error=''):
+def detection(project: Path, spec: AgentSpec, pane: str | None = None, error: str = '') -> dict[str, str]:
     """Facts plus actionable advice; also used by doctor, without mutations."""
     facts = [str(error)] if error else []
     if pane:
@@ -133,7 +132,8 @@ def detection(project, spec, pane=None, error=''):
     if mismatch:
         fix = mismatch
     elif not executable or 'command not found' in text or 'not found in PATH' in text:
-        fix = f'Install {spec.kind} and add it to PATH; retry tmv up in a fresh pane'
+        fix = (f'Install {spec.kind} and add it to PATH, or set `[agents.{spec.name}] kind` to a CLI you have; '
+               'retry tmv up in a fresh pane')
     elif any(word in text.lower() for word in ('trust', 'login', 'sign in', 'agent_not_ready', 'blocked')):
         fix = 'Answer the startup question in that pane, then retry tmv up; Tomville will not answer it'
     else:
@@ -152,7 +152,7 @@ def detection(project, spec, pane=None, error=''):
 
 
 def first_prompt(spec: AgentSpec, lead: str, specs: dict[str, AgentSpec], project: Path) -> str:
-    rules = rules_file(Path(project))  # CLAUDE.md in a Claude-only project, else AGENTS.md
+    rules = 'AGENTS.md'  # every agent's rules file; a CLAUDE.md imports it (ville.install_rules)
     if spec.role == 'secretary':
         email = f'email only {spec.email}' if spec.email else 'send no email (none is configured)'
         return (f'Read the Secretary part of the Tomville rules in {rules} in {project}. Only {lead} sends you work. '

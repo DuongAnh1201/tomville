@@ -117,11 +117,11 @@ The handover, step by step:
 
 Changes made through `tmv task` and `tmv send` move pets at once, because Tomville logs them locally. Changes made elsewhere (the GitHub website or app) show up on the next board check.
 
-**Team rules** (in each project's `AGENTS.md`, or `CLAUDE.md` in a Claude-only project that has no `AGENTS.md`):
+**Team rules** (in each project's `AGENTS.md`, which every agent reads; a `CLAUDE.md` imports it with `@AGENTS.md`):
 
 - Only the lead prompts other agents, with `tmv send`.
 - **Workers never use herdr**, not even to read: no `herdr` commands, no `tmv up`, `tmv down` or `tmv send`, no creating or closing panes, tabs, workspaces or worktrees. Only the lead does, after the user approves. A Check that needs real herdr goes in the PR for the lead to run.
-- An optional **secretary** (Claude Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.NAME]` table. Its job is written into the project's rules (a **Secretary** part with its own name and address), so it works with any team: Claude-only, Codex-only or mixed.
+- An optional **secretary** (any kind: by default Claude with Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.NAME]` table, with its own email tool (for example a Gmail connector); without one it reports `BLOCKED` (Telegram still works when on). Its job is written into the project's rules (a **Secretary** part with its own name and address), so it works with any team: Claude-only, Codex-only or mixed.
 
 ### 2. Pipeline
 
@@ -185,7 +185,7 @@ repo = ""                # owner/name; empty = the project's git remote
 - Each check is one GitHub API call for issues updated since the last check, sent with the last `ETag`; an unchanged board returns `304` and does not count against GitHub's rate limit.
 - When GitHub can't be reached, the board keeps the last cards and shows `offline since 10:42`; pets keep moving from herdr data.
 - Agents use `tmv task` instead of long `gh` commands: `tmv task new "Fix login test"`, `tmv task take 12` (adds `status:doing` and the agent's own `agent:` label), `tmv task move 12 review`, `tmv task list`. They call `gh` underneath, and the change shows on the next check.
-- `tmv setup` creates the labels in the repo and adds the board rules to `AGENTS.md` (and to `CLAUDE.md` only when it does not already import `@AGENTS.md`, so Claude never reads them twice). A project with only `CLAUDE.md` gets the rules there and no `AGENTS.md`; `tmv up` then tells every agent to read `CLAUDE.md`.
+- `tmv setup` (and `tmv new`) creates the labels in the repo and writes the rules to `AGENTS.md`, creating it if missing; `tmv up` makes sure of it again before starting agents, and tells every agent to read `AGENTS.md`. A `CLAUDE.md` is kept but gets an `@AGENTS.md` import line instead of its own copy of the rules, so Claude Code reads them once; Tomville never creates a `CLAUDE.md`.
 
 For the offline source, set `[board] source = "tasks-md"` or run `tmv --board tasks-md`.
 The project file uses this table (extra columns are allowed):
@@ -259,7 +259,7 @@ herdr shows what each agent is doing, but not who sent a prompt to whom: when th
 
 | Way | How it works | Reliability |
 | --- | --- | --- |
-| `tmv send` | Agents send work with `tmv send codex1 "Fix the login test"`. Tomville finds the sender from `HERDR_PANE_ID` (herdr sets it in every pane), calls `herdr agent prompt` itself and appends the message to the log | Exact, when agents use it. `tmv setup` adds a short rule to the project's `AGENTS.md` (and `CLAUDE.md` unless it imports `@AGENTS.md`) telling agents to use it |
+| `tmv send` | Agents send work with `tmv send codex1 "Fix the login test"`. Tomville finds the sender from `HERDR_PANE_ID` (herdr sets it in every pane), calls `herdr agent prompt` itself and appends the message to the log | Exact, when agents use it. `tmv setup` adds a short rule to the project's `AGENTS.md` (a `CLAUDE.md` imports it) telling agents to use it |
 | Claude Code hook | A `PreToolUse` hook on Bash catches any `herdr agent prompt …` Claude runs directly and logs it with the sender's pane | Exact for Claude as sender, even if it forgets `tmv send`. `tmv setup` installs it. Codex: check whether it has an equivalent hook |
 | Timing guess | Sender was `working`, then the target became `working` within a few seconds | Fallback only; shown as `? → codex1` |
 
@@ -468,7 +468,7 @@ tmv down --agents  # confirms, then stops all configured agents and the office
 | `tab` | A new tab in the project folder |
 | `pane` | A split of the current pane |
 
-Then: "Add a secretary (Claude Haiku) to file issues and email you when work is finished?" and the email address it may write to (default: `git config user.email`). The answers become `[agents.NAME]` tables:
+Then: "Add a secretary to file issues and email you when work is finished?" If yes, its **kind** and **model**, asked like a worker's (default kind `claude`; default model `claude-haiku-5-5` for a Claude secretary, empty = the CLI's default for other kinds), and the email address it may write to (default: `git config user.email`). It always works in its own tab. A missing CLI shows in `tmv up` and `tmv doctor` like any agent's, with the fix: install it or change `[agents.secretary] kind`. The answers become `[agents.NAME]` tables:
 
 ```toml
 [agents.claude]
