@@ -332,7 +332,17 @@ class TomvilleApp(App):
             message = event.message
         else:
             return
-        record = normalize(event, self.reader.agents, getattr(self.reader.settings, "source", "github"))
+        agent_categories = {
+            name: spec.work_category
+            for name, spec in getattr(self.reader.settings, "agents", {}).items()
+            if spec.work_category is not None
+        }
+        record = normalize(
+            event,
+            self.reader.agents,
+            getattr(self.reader.settings, "source", "github"),
+            agent_categories=agent_categories,
+        )
         self.timeline.append(record)
         resolved = self.attention_rules.apply(record)
         timeline = self.query_one(TimelinePanel)

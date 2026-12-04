@@ -5,6 +5,7 @@ import subprocess
 
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.models import Card, Column
+from tomville.core.presentation import parse_work_category
 
 
 def cards_from_issues(issues):
@@ -16,7 +17,9 @@ def cards_from_issues(issues):
         column = Column.DONE if issue['state'] == 'closed' else next(
             (c for c in (Column.REVIEW, Column.DOING, Column.TODO) if f'status:{c}' in labels), Column.TODO)
         agent = next((s.removeprefix('agent:') for s in labels if s.startswith('agent:')), None)
-        cards.append(Card(f"#{issue['number']}", issue['title'], column, agent, issue.get('html_url', '')))
+        category_label = next((s.removeprefix('category:') for s in labels if s.startswith('category:')), None)
+        category = parse_work_category(category_label)
+        cards.append(Card(f"#{issue['number']}", issue['title'], column, agent, issue.get('html_url', ''), category))
     return cards
 
 

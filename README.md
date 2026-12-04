@@ -467,6 +467,8 @@ place = "here"
 [agents.codex1]
 kind = "codex"
 place = "worktree"
+color = "#2997FF"
+work_category = "development"
 
 [agents.secretary]
 kind = "claude"
@@ -475,6 +477,8 @@ place = "tab"
 role = "secretary"
 email = "tom@example.com"
 ```
+
+`color` is an optional persistent agent identity color in `#RRGGBB` form. If omitted, Tomville assigns a deterministic unique color from the shared palette for the current agent roster. `work_category` is also optional and may be one of `planning`, `development`, `research`, `review`, `testing`, `documentation`, `deployment`, `coordination`, `idle`, `blocked`, or `unknown`. It describes work, not the agent's identity. GitHub issues can set task metadata with a `category:<value>` label; `TASKS.md` may add an optional `category` column.
 
 `tmv new` ends with "Start the team now?". Answering yes starts the saved team immediately; `--yes` saves the defaults without starting agents. With an existing ville, `tmv up` asks no questions and starts agents sequentially, then opens the office. Running it again reuses running agents and the office. Pane workers stack beside the lead: the first splits right from the lead, and each later worker splits down from the previous pane worker.
 
