@@ -628,6 +628,38 @@ def resolve_doc_conflicts(root, names, path, state_root=None, who='tom', keep=DE
         return dict(path=rel, version=version_tag(text), conflicted=False)
 
 
+def _marker_lines(text: str) -> str:
+    return ', '.join(str(n) for n, line in enumerate(text.splitlines(), 1) if MARKERS.match(line))
+
+
+def resolve_with_text(root: Path, names: Sequence[str], path: str | Path, base_tag: str, text: str, *,
+                      state_root: Path | None = None, who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict:
+    """Write the resolved text of a conflicted doc and clear its mark, under one lock (the Docs app).
+
+    Refused when the doc is not conflicted, changed since `base_tag`, or `text` still has markers.
+    Logged as one `resolve` line from the conflicted version to the resolved one.
+    """
+    real = resolve_doc(root, names, path)
+    rel = relative(root, real)
+    state_root = state_root or root
+    with _Lock(root, rel):
+        current = real.read_text(encoding='utf-8')
+        if not is_conflicted(root, rel):
+            raise DocError(f'{rel} is not marked conflicted; nothing to resolve')
+        if version_tag(current) != base_tag:
+            raise DocError(f'{rel} changed since you opened it (now {version_tag(current)}); open it again')
+        if MARKERS.search(text):
+            raise DocError(f'the resolved text still has conflict markers (lines {_marker_lines(text)}); '
+                           'keep what you want and remove the <<<<<<< / >>>>>>> lines')
+        observe(root, state_root, rel, current, keep=keep)
+        if text != current:
+            write_atomic(real, text)
+            store_object(state_root, text)
+        _mark(root, rel).unlink(missing_ok=True)
+        record(state_root, who, rel, None, 'resolve', base_tag, version_tag(text), keep)
+    return dict(path=rel, version=version_tag(text), conflicted=False)
+
+
 # --- change log: who changed what, diff, revert ----------------------------------------------
 
 def log_entries(state_root):

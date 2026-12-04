@@ -171,7 +171,7 @@ class NewDoc(ModalScreen):
 
 
 class Clash(ModalScreen):
-    """Someone else changed the same lines. Dismisses with 'merge', 'reload' or 'cancel'."""
+    """Someone else changed the same lines. Dismisses with 'merge', 'reload' (when offered) or 'cancel'."""
 
     DEFAULT_CSS = """
     Clash { align: center middle; }
@@ -182,9 +182,9 @@ class Clash(ModalScreen):
     """
     BINDINGS = [Binding('escape', "choose('cancel')", 'Cancel')]
 
-    def __init__(self, rel: str, who: list[str], diff: str) -> None:
+    def __init__(self, rel: str, who: list[str], diff: str, reload: bool = True) -> None:
         super().__init__()
-        self.rel, self.who, self.diff = rel, who, diff
+        self.rel, self.who, self.diff, self.reload = rel, who, diff, reload
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -194,7 +194,8 @@ class Clash(ModalScreen):
                 yield Static(Syntax(self.diff or '(no diff)', 'diff', word_wrap=True), id='theirs')
             with Horizontal():
                 yield Button('Merge with markers', id='merge', variant='warning')
-                yield Button('Reload theirs (keep mine to copy)', id='reload', variant='primary')
+                if self.reload:
+                    yield Button('Reload theirs (keep mine to copy)', id='reload', variant='primary')
                 yield Button('Cancel', id='cancel')
 
     def on_mount(self) -> None:
