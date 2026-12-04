@@ -1,10 +1,11 @@
 import asyncio
 
 import pytest
+from textual.widgets import Button
 
 from tomville import __version__
 from tomville.cli import main
-from tomville.tui.app import TomvilleApp
+from tomville.tui.app import HelpScreen, MenuScreen, OptionsScreen, TomvilleApp
 from tomville.tui.office import OfficeView
 
 
@@ -28,6 +29,131 @@ def test_office_opens_and_q_quits(tmp_path):
 
     app = asyncio.run(run())
     assert app.return_code == 0
+
+
+def test_menu_opens_options_and_applies_runtime_values(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m")
+            assert isinstance(app.screen, MenuScreen)
+            assert "TOMVILLE" in app.screen.query_one("#menu-title").render().plain
+            await pilot.press("enter")
+            assert isinstance(app.screen, OptionsScreen)
+            await pilot.press("tab", "down", "right")
+            assert app.fps == 60
+            await pilot.press("escape")
+            assert isinstance(app.screen, MenuScreen)
+            await pilot.press("escape")
+            assert not isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_office_header_menu_button_opens_workspace_menu(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            button = app.query_one("#office-options", Button)
+            assert button.label.plain == "Menu"
+            await pilot.click("#office-options")
+            assert isinstance(app.screen, MenuScreen)
+            assert app.screen.choices == ("Options", "Help", "Quit")
+            await pilot.press("enter")
+            assert isinstance(app.screen, OptionsScreen)
+            await pilot.press("escape")
+            assert isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_command_bar_buttons_are_clickable(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False, fps=10)
+        async with app.run_test(size=(140, 40)) as pilot:
+            sidebar = app.query_one("#sidebar")
+            shown = sidebar.display
+            await pilot.click("#command-sidebar")
+            assert sidebar.display != shown
+            await pilot.click("#command-fps")
+            assert app.fps == 15
+            await pilot.click("#command-style")
+            assert app.sprites.style == "ascii"
+            await pilot.click("#command-menu")
+            assert isinstance(app.screen, MenuScreen)
+            await pilot.press("escape")
+            await pilot.click("#command-help")
+            assert isinstance(app.screen, HelpScreen)
+
+    asyncio.run(run())
+
+
+def test_menu_button_does_not_stack_modal_screens(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            first_menu = app.screen
+            app.action_menu()  # the equivalent of a duplicate click or key event
+            assert app.screen is first_menu
+            await pilot.press("escape")
+            assert not isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_options_blocks_style_renders_without_freezing(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            await pilot.press("enter")
+            await pilot.press("tab", "right", "right")
+            assert app.settings.style == "blocks"
+            assert app.sprites.style == "blocks"
+            await pilot.press("escape", "escape")
+            assert not isinstance(app.screen, OptionsScreen)
+
+    asyncio.run(run())
+
+
+def test_options_green_screen_theme_uses_safe_dark_preview(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.click("#office-options")
+            await pilot.press("enter")
+            await pilot.press("right", "right")
+            assert app.settings.theme == "green-screen"
+            assert app.theme == "textual-dark"
+
+    asyncio.run(run())
+
+
+def test_menu_opens_help_and_help_can_close(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m", "down", "enter")
+            assert isinstance(app.screen, HelpScreen)
+            help_text = app.screen.query_one("#help-descriptions").render().plain
+            assert "Open or close the workspace menu" in help_text
+            assert "Quit Tomville" in help_text
+            await pilot.press("question_mark")
+            assert isinstance(app.screen, MenuScreen)
+
+    asyncio.run(run())
+
+
+def test_menu_quit_exits_the_workspace(tmp_path):
+    async def run():
+        app = TomvilleApp(project=tmp_path, live=False)
+        async with app.run_test(size=(140, 40)) as pilot:
+            await pilot.press("m", "down", "down", "enter")
+            await pilot.pause()
+        return app.return_code
+
+    assert asyncio.run(run()) == 0
 
 
 def test_portrait_layout(tmp_path):
@@ -65,8 +191,15 @@ def test_live_panels_with_offline_sources(tmp_path, monkeypatch):
             await pilot.pause(.1)
             assert 'blocked' in str(app.query_one(TeamPanel).render())
             path.unlink()
-            await pilot.pause(.1)
-            assert 'offline since' in str(app.query_one(BoardPanel).query_one('Static').render())
+            # Board polling and Textual refreshes run on separate schedules;
+            # wait for the visible offline state instead of assuming one fixed
+            # 100ms delay is sufficient on every CI runner.
+            for _ in range(20):
+                board_text = str(app.query_one(BoardPanel).query_one('Static').render())
+                if 'offline since' in board_text:
+                    break
+                await pilot.pause(.05)
+            assert 'offline since' in board_text
             assert 'T1' in str(app.query_one(BoardPanel).query_one('Static').render())
             await pilot.press('g')
             assert app.reader.settings.check_seconds == 120
@@ -85,9 +218,49 @@ def test_f_cycles_frame_rate_and_events_reach_the_world(tmp_path):
             fps = app.fps
             app.handle_event(AgentAppeared(Agent("codex1", "codex", Status.WORKING, "w1:p1")))
             await pilot.pause(0.5)
-            return fps, "codex1" in app.world.pets, "codex1 appeared" in str(app.query_one("EventsPanel").lines)
+            return fps, "codex1" in app.world.pets, any("codex1 appeared" in line.text for line in app.query_one("EventsPanel").lines)
 
     assert asyncio.run(run()) == (15, True, True)
+
+
+def test_agent_colors_categories_status_and_activity_are_rendered_separately(tmp_path):
+    from tomville.core.models import Agent, Card, Column, ReportedEvent, Status, TimelineType, WorkCategory
+    from tomville.core.settings import AgentSpec, OfficeSettings
+    from tomville.core.timeline import normalize
+    from tomville.tui.app import BoardPanel, TeamPanel, timeline_line
+
+    async def run():
+        settings = OfficeSettings(
+            agents={"coder": AgentSpec("coder", "codex", color="#123ABC", work_category=WorkCategory.DEVELOPMENT)},
+        )
+        app = TomvilleApp(project=tmp_path, settings=settings, live=False)
+        async with app.run_test(size=(140, 40)):
+            agent = Agent("coder", "codex", Status.BLOCKED, "w1:p1")
+            card = Card("T42", "ship feature", Column.DOING, "coder", work_category=WorkCategory.TESTING)
+            app.reader.agents = {agent.name: agent}
+            app.reader.cards = {card.id: card}
+            app.world.load([agent], [card])
+            app._show_state()
+            team = app.query_one(TeamPanel).render()
+            board = app.query_one(BoardPanel).query_one("Static").render()
+            record = normalize(
+                ReportedEvent("herdr", TimelineType.STATUS_CHANGED, "coder is blocked", agent="coder", work_category=WorkCategory.BLOCKED),
+                app.reader.agents,
+            )
+            activity = timeline_line(record, app.world.agent_colors)
+            office = app.query_one(OfficeView)
+            app.world.resize(140, 40)
+            appearance = next(item for item in app.world.appearances() if item.name == "coder")
+            sprite_overlay = next(row for row in office._overlays()[appearance.y] if row[1] in office.sprites.frames("coder", "codex"))
+            assert app.world.agent_colors["coder"] == "#123ABC"
+            assert team.spans and team.spans[0].style
+            assert "testing" in team.plain and "blocked" in team.plain
+            assert "testing" in board.plain and "blocked" in board.plain and "coder" in board.plain
+            assert any("#123ABC" in str(span.style) for span in activity.spans)
+            assert "blocked" in activity.plain
+            assert "#123ABC" in sprite_overlay[2]
+
+    asyncio.run(run())
 
 
 def test_start_up_snapshot_places_pets_without_handover(tmp_path, monkeypatch):

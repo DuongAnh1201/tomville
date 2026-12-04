@@ -14,7 +14,9 @@ from tomville.core.models import (
     AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, BoardOffline,
     BoardOnline, CardChanged, CardRemoved, Column, DocChanged, Event,
     MessageSent, ReportedEvent, Severity, Status, TimelineEvent, TimelineType,
+    WorkCategory,
 )
+from tomville.core.presentation import resolve_work_category
 
 LOG = Path('.tomville') / 'events.jsonl'
 MAX_MESSAGE = 500
@@ -22,7 +24,8 @@ MAX_MESSAGE = 500
 
 def _record(source: str, kind: TimelineType, message: str, *, now=None,
             severity=Severity.INFO, agent=None, task_id=None, pane_id=None,
-            url=None, related_event_id=None) -> TimelineEvent:
+            url=None, related_event_id=None, work_category=None,
+            work_category_inferred=True) -> TimelineEvent:
     return TimelineEvent(
         id=uuid.uuid4().hex,
         time=now or datetime.now(timezone.utc),
@@ -35,21 +38,51 @@ def _record(source: str, kind: TimelineType, message: str, *, now=None,
         pane_id=pane_id,
         url=url,
         related_event_id=related_event_id,
+        work_category=work_category or WorkCategory.UNKNOWN,
+        work_category_inferred=work_category_inferred,
     )
 
 
-def normalize(event: Event, agents: dict[str, object], board_source='github', *, now=None) -> TimelineEvent:
+def normalize(
+    event: Event,
+    agents: dict[str, object],
+    board_source='github',
+    *,
+    now=None,
+    agent_categories: dict[str, WorkCategory | str] | None = None,
+) -> TimelineEvent:
     """Convert a domain event into the stable record stored and evaluated."""
+    agent_categories = agent_categories or {}
+
+    def category(source, kind, message, *, explicit=None, task_category=None, agent=None):
+        return resolve_work_category(
+            explicit=explicit,
+            task_category=task_category,
+            agent_category=agent_categories.get(agent) if agent else None,
+            source=source,
+            event_type=kind,
+            message=message,
+        )
+
     if isinstance(event, ReportedEvent):
+        work_category, inferred = category(
+            event.source, event.type.value, event.message,
+            explicit=event.work_category, agent=event.agent,
+        )
         return _record(event.source, event.type, event.message, now=now,
                        severity=event.severity, agent=event.agent,
                        task_id=event.task_id, pane_id=event.pane_id,
-                       url=event.url, related_event_id=event.related_event_id)
+                       url=event.url, related_event_id=event.related_event_id,
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, AgentAppeared):
         agent = event.agent
+        message = f'{agent.name} appeared ({agent.status})'
+        work_category, inferred = category(
+            'herdr', TimelineType.STATUS_CHANGED.value, message, agent=agent.name,
+        )
         return _record('herdr', TimelineType.AGENT_APPEARED,
-                       f'{agent.name} appeared ({agent.status})', now=now,
-                       agent=agent.name, pane_id=agent.pane_id)
+                       message, now=now, agent=agent.name, pane_id=agent.pane_id,
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, AgentStatusChanged):
         agent = agents.get(event.name)
         if event.new is Status.BLOCKED:
@@ -58,12 +91,17 @@ def normalize(event: Event, agents: dict[str, object], board_source='github', *,
             kind, severity, message = TimelineType.RESUMED, Severity.INFO, f'{event.name} resumed'
         else:
             kind, severity, message = TimelineType.STATUS_CHANGED, Severity.INFO, f'{event.name} became {event.new}'
+        work_category, inferred = category('herdr', kind.value, message, agent=event.name)
         return _record('herdr', kind, message, now=now, severity=severity,
-                       agent=event.name, pane_id=getattr(agent, 'pane_id', None))
+                       agent=event.name, pane_id=getattr(agent, 'pane_id', None),
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, AgentLeft):
+        message = f'{event.name} left or exited'
+        work_category, inferred = category('herdr', TimelineType.AGENT_GONE.value, message, agent=event.name)
         return _record('herdr', TimelineType.AGENT_GONE, f'{event.name} left or exited',
                        now=now, severity=Severity.CRITICAL, agent=event.name,
-                       pane_id=event.pane_id)
+                       pane_id=event.pane_id, work_category=work_category,
+                       work_category_inferred=inferred)
     if isinstance(event, CardChanged):
         card = event.card
         if card.column is Column.DONE:
@@ -75,25 +113,39 @@ def normalize(event: Event, agents: dict[str, object], board_source='github', *,
             old = f'{event.old_column} → ' if event.old_column else ''
             message = f'{card.id} {old}{card.column}: {card.title}'
         agent = agents.get(card.agent) if card.agent else None
+        work_category, inferred = category(
+            board_source, kind.value, message,
+            task_category=card.work_category, agent=card.agent,
+        )
         return _record(board_source, kind, message, now=now, severity=severity,
                        agent=card.agent, task_id=card.id,
-                       pane_id=getattr(agent, 'pane_id', None), url=card.url)
+                       pane_id=getattr(agent, 'pane_id', None), url=card.url,
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, CardRemoved):
+        message = f'{event.id} closed or removed'
+        work_category, inferred = category(board_source, TimelineType.RESOLVED.value, message)
         return _record(board_source, TimelineType.RESOLVED, f'{event.id} closed or removed',
-                       now=now, task_id=event.id)
+                       now=now, task_id=event.id, work_category=work_category,
+                       work_category_inferred=inferred)
     if isinstance(event, MessageSent):
         message = event.message
         content = re.sub(r'<[^>]+>', '', message.text).strip().replace('\n', ' ') if message.via.startswith('telegram') else message.text
+        source = 'telegram' if message.via.startswith('telegram') else 'agent'
+        summary = f'{"📱 " if message.via.startswith("telegram") else ""}{message.sender or "?"} → {message.to}: {content}'
+        work_category, inferred = category(source, TimelineType.MESSAGE_SENT.value, summary, agent=message.sender)
         return _record('telegram' if message.via.startswith('telegram') else 'agent',
                        TimelineType.MESSAGE_SENT,
-                       f'{"📱 " if message.via.startswith("telegram") else ""}{message.sender or "?"} → {message.to}: {content}',
-                       now=now, agent=message.sender)
+                       summary, now=now, agent=message.sender,
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, DocChanged):
         detail = f'{event.who} {event.op} {event.path}'
         if event.section:
             detail += f' › {event.section}'
+        source = 'agent' if event.who != 'tom' else 'tomville'
+        work_category, inferred = category(source, TimelineType.DOC_CHANGED.value, detail, agent=event.who)
         return _record('agent' if event.who != 'tom' else 'tomville',
-                       TimelineType.DOC_CHANGED, detail, now=now, agent=event.who)
+                       TimelineType.DOC_CHANGED, detail, now=now, agent=event.who,
+                       work_category=work_category, work_category_inferred=inferred)
     if isinstance(event, BoardOffline):
         return _record(board_source, TimelineType.BOARD_OFFLINE,
                        f'Board offline since {event.since.isoformat()}', now=now,
@@ -121,6 +173,7 @@ class TimelineStore:
                     data['time'] = datetime.fromisoformat(data['time'])
                     data['type'] = TimelineType(data['type'])
                     data['severity'] = Severity(data.get('severity', 'info'))
+                    data['work_category'] = WorkCategory(data.get('work_category', 'unknown'))
                     records.append(TimelineEvent(**data))
                 except (ValueError, TypeError, KeyError):
                     continue

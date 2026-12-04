@@ -98,6 +98,22 @@ class Severity(StrEnum):
     CRITICAL = "critical"
 
 
+class WorkCategory(StrEnum):
+    """The kind of work associated with an agent, task, or activity event."""
+
+    PLANNING = "planning"
+    DEVELOPMENT = "development"
+    RESEARCH = "research"
+    REVIEW = "review"
+    TESTING = "testing"
+    DOCUMENTATION = "documentation"
+    DEPLOYMENT = "deployment"
+    COORDINATION = "coordination"
+    IDLE = "idle"
+    BLOCKED = "blocked"
+    UNKNOWN = "unknown"
+
+
 @dataclass(frozen=True)
 class TimelineEvent:
     """One source-normalized, append-only event record."""
@@ -113,6 +129,8 @@ class TimelineEvent:
     pane_id: str | None = None
     url: str | None = None
     related_event_id: str | None = None
+    work_category: WorkCategory = WorkCategory.UNKNOWN
+    work_category_inferred: bool = True
 
 
 @dataclass(frozen=True)
@@ -138,6 +156,7 @@ class Card:
     column: Column
     agent: str | None = None  # from an `agent:<name>` label
     url: str = ""
+    work_category: WorkCategory | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +239,7 @@ class ReportedEvent:
     pane_id: str | None = None
     url: str | None = None
     related_event_id: str | None = None
+    work_category: WorkCategory | None = None
 
 
 Event = (

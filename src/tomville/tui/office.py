@@ -7,21 +7,24 @@ from rich.text import Text
 from textual.widget import Widget
 
 from tomville.core.models import Status
+from tomville.core.presentation import agent_color_map
 from tomville.core.shapes import OfficeMap
 from tomville.core.sprites import Sprites
 from tomville.core.world import World
 
 ANIM_HZ = 4  # sprite frames per second, whatever the frame rate
-STATUS_STYLE = {
-    Status.WORKING: "bold green",
-    Status.BLOCKED: "bold red",
-    Status.DONE: "bold cyan",
-    Status.IDLE: "bold yellow",
-    Status.UNKNOWN: "bold magenta",
-}
 BUBBLE_STYLE = "black on white"
-CARD_COLORS = ("cyan", "magenta", "yellow", "green", "blue", "red")  # by the agent's place in the team
 PARCEL_STYLE = "bold white on blue"
+ROLE_LABELS = {
+    "planning": "PLANNER",
+    "development": "CODER",
+    "research": "RESEARCHER",
+    "review": "REVIEWER",
+    "testing": "TESTER",
+    "documentation": "WRITER",
+    "deployment": "DEPLOYER",
+    "coordination": "COORDINATOR",
+}
 
 
 class OfficeView(Widget):
@@ -52,20 +55,46 @@ class OfficeView(Widget):
             if y:
                 out.append("\n")
             if y not in overlays:
-                out.append(row)
+                for x, ch in enumerate(row):
+                    out.append(ch, self._cell_style(x, y, ch))
                 continue
-            cells: list[tuple[str, str]] = [(ch, "") for ch in row]
+            cells: list[tuple[str, str]] = [(ch, self._cell_style(x, y, ch)) for x, ch in enumerate(row)]
             for x, s, style in overlays[y]:
                 for ch in s:
                     if 0 <= x < len(cells):
-                        cells[x] = (ch, style)
+                        cell_style = style or self._cell_style(x, y, ch)
+                        if style and " on " not in style:
+                            cell_style = f"{style} on {self._cell_background(x, y)}"
+                        cells[x] = (ch, cell_style)
                     x += 1
                     if cell_len(ch) == 2 and 0 <= x < len(cells):
-                        cells[x] = ("", style)  # the second half of a wide character
+                        cells[x] = ("", cell_style)  # the second half of a wide character
                         x += 1
             for ch, style in cells:
                 out.append(ch, style or None)
         return out
+
+    def _cell_style(self, x: int, y: int, ch: str) -> str:
+        """Paint the floor as a subtle grid with room fills and clear borders."""
+        background = self._cell_background(x, y)
+        office = self.world.office
+        room = next((rect for name, rect in office.zones.items()
+                     if name.startswith("room:") and rect.contains(x, y)), None)
+        if ch in "┌┐└┘─│":
+            foreground = "#405B79"
+        elif room and y == room.y:
+            foreground = "#70859F"
+        elif ch == "▓" or x % 4 == 0 or y % 2 == 0:
+            foreground = "#263548"
+        else:
+            foreground = background
+        return f"{foreground} on {background}"
+
+    def _cell_background(self, x: int, y: int) -> str:
+        office = self.world.office
+        in_room = any(name.startswith("room:") and rect.contains(x, y)
+                      for name, rect in office.zones.items())
+        return "#1B2938" if in_room else "#17212E"
 
     def _overlays(self) -> dict[int, list[tuple[int, str, str]]]:
         """Everything drawn over the map, by row; later items win."""
@@ -78,17 +107,31 @@ class OfficeView(Widget):
             text = f"[{label}]"
             put(x - cell_len(text) // 2, y, text, PARCEL_STYLE)
         team = list(self.world.pets)
+        colors = agent_color_map(team, self.world.agent_colors)
         for x, y, text, agent in self.world.board_cells():
-            color = CARD_COLORS[team.index(agent) % len(CARD_COLORS)] if agent in team else "white"
-            put(x, y, text, f"bold {color}" if agent else "dim")
+            put(x, y, text, f"bold {colors.get(agent, 'white')}" if agent else "dim")
         apps = self.world.appearances()
         for a in apps:
-            style = STATUS_STYLE[a.status]
-            frames = self.sprites.frames(a.name, a.kind)
-            moving = a.moving or a.status is Status.WORKING
-            frame = frames[int(self.world.time * ANIM_HZ) % len(frames)] if moving else frames[0]
-            put(a.x, a.y, frame, style)
-            put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, "dim" if a.status is not Status.BLOCKED else style)
+            style = colors.get(a.name, "#F59E0B")
+            if self.sprites.style == "blocks":
+                # The coloured cell background and two dark dots make a compact
+                # pixel-agent face that stays exactly two terminal cells wide.
+                put(a.x, a.y, "▪▪", f"black on {style}")
+                category = self.world.pets[a.name].work_category.value
+                role = ROLE_LABELS.get(category, a.kind.upper())
+                role_y = a.y - 1 if a.y > 1 else a.y + 1
+                put(a.x, role_y, role, f"bold {style}")
+                if a.mark:
+                    put(a.x + len(role) + 1, role_y, a.mark, f"bold {style}")
+            else:
+                frames = self.sprites.frames(a.name, a.kind)
+                moving = a.moving or a.status is Status.WORKING
+                frame = frames[int(self.world.time * ANIM_HZ) % len(frames)] if moving else frames[0]
+                put(a.x, a.y, frame, style)
+                label_style = f"bold {style}"
+                if a.status is Status.BLOCKED:
+                    label_style += " underline"
+                put(a.label_x, a.y if a.label_y is None else a.label_y, a.label, label_style)
         for a in apps:
             rect = self.world.bubble_rect(a.name)
             if rect is not None:

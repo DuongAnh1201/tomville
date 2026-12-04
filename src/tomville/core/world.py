@@ -32,6 +32,7 @@ from tomville.core.models import (
     Column,
     Event,
     Status,
+    WorkCategory,
 )
 from tomville.core.script import Step, say, wait, walk
 from tomville.core.shapes import PLAYS, LeadShape, OfficeMap, Rect, TeamShape
@@ -61,6 +62,7 @@ class Pet:
     status: Status
     x: float
     y: float
+    work_category: WorkCategory = WorkCategory.UNKNOWN
     path: list[Cell] = field(default_factory=list)
     speed: float = WALK_SPEED
     home: Cell | None = None  # where the status sends it; None = stay put
@@ -151,6 +153,8 @@ class World:
         self.play: Play = play() if play else NullPlay()
         self.pets: dict[str, Pet] = {}
         self.cards: dict[str, Card] = {}
+        self.agent_colors: dict[str, str] = {}
+        self.agent_categories: dict[str, WorkCategory] = {}
         self.attention: list[AttentionItem] = []
         self.parcels: dict[str, Parcel] = {}
         self.office: OfficeMap | None = None
@@ -178,12 +182,19 @@ class World:
         fresh = [a for a in agents if a.name not in self.pets]
         for agent in fresh:
             self.pets[agent.name] = self._new_pet(agent)
+        self._sync_categories()
         if fresh:
             self._relayout(snap=True)
 
     def set_attention(self, items: list[AttentionItem]) -> None:
         """Store unresolved human work derived from the event timeline."""
         self.attention = list(items)
+
+    def set_agent_presentation(self, colors: dict[str, str], categories: dict[str, WorkCategory]) -> None:
+        """Apply configured identity colors and default categories to live agents."""
+        self.agent_colors = dict(colors)
+        self.agent_categories = dict(categories)
+        self._sync_categories()
 
     def apply(self, event: Event) -> None:
         if isinstance(event, AgentAppeared):
@@ -195,9 +206,11 @@ class World:
         elif isinstance(event, CardChanged):
             prev = self.cards.get(event.card.id)
             self.cards[event.card.id] = event.card
+            self._sync_categories()
             self.play.on_card(self, event.card, prev)
         elif isinstance(event, CardRemoved):
             self.cards.pop(event.id, None)
+            self._sync_categories()
         elif isinstance(event, DocChanged):
             self._paper(event)
         elif isinstance(event, MessageSent) and event.message.via.startswith("telegram"):
@@ -212,6 +225,7 @@ class World:
             return
         door = self._door_cell()
         pet = self._new_pet(agent)
+        pet.work_category = self.agent_categories.get(agent.name, WorkCategory.UNKNOWN)
         if door:
             pet.x, pet.y = door
         self.pets[agent.name] = pet
@@ -295,7 +309,21 @@ class World:
         return (desk.cx, desk.y - 1) if seat[1] >= desk.y + desk.h else (desk.cx, desk.y + desk.h)
 
     def _new_pet(self, agent: Agent) -> Pet:
-        return Pet(agent.name, agent.kind, agent.status, 0.0, 0.0)
+        return Pet(
+            agent.name, agent.kind, agent.status, 0.0, 0.0,
+            work_category=self.agent_categories.get(agent.name, WorkCategory.UNKNOWN),
+        )
+
+    def _sync_categories(self) -> None:
+        """Keep each pet's category aligned with its active task or configured default."""
+        for name, pet in self.pets.items():
+            task = next((card for card in self.cards.values()
+                         if card.agent == name and card.column in {Column.DOING, Column.REVIEW}
+                         and card.work_category is not None), None)
+            category = task.work_category if task else self.agent_categories.get(name, WorkCategory.UNKNOWN)
+            if pet.work_category != category:
+                pet.work_category = category
+                self._retarget(pet, force=True)
 
     # --- queries ----------------------------------------------------------
 
@@ -605,6 +633,23 @@ class World:
             return "lounge"
         if pet.status is Status.DONE:
             return "review"
+        category_zones = {
+            WorkCategory.PLANNING: ("planning", "lounge"),
+            WorkCategory.DEVELOPMENT: ("dev_floor",),
+            WorkCategory.RESEARCH: ("library", "lounge"),
+            WorkCategory.REVIEW: ("review",),
+            WorkCategory.TESTING: ("testing", "dev_floor"),
+            WorkCategory.DOCUMENTATION: ("library", "lounge"),
+            WorkCategory.DEPLOYMENT: ("deployment", "dev_floor"),
+            WorkCategory.COORDINATION: ("coordination", "lounge"),
+        }
+        for zone in category_zones.get(pet.work_category, ()):
+            if self.office and zone in self.office.zones:
+                return zone
+        if pet.work_category in {WorkCategory.RESEARCH, WorkCategory.DOCUMENTATION, WorkCategory.COORDINATION}:
+            return "lounge"
+        if pet.work_category is WorkCategory.PLANNING and self.office and "planning" not in self.office.zones:
+            return "lounge"
         if pet.status is Status.WORKING and pet.name not in self.office.seats:
             return "lounge"  # no desk for it
         return None
