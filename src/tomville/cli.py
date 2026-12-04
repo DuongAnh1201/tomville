@@ -127,6 +127,17 @@ def build_parser():
     doc_list = docs.add_parser('list', help='list docs with title, last editor and last change (default: notes/)')
     common_options(doc_list)
     doc_list.add_argument('dir', nargs='?', default='notes', metavar='DIR')
+    doc_search = docs.add_parser('search', help='find text in doc titles and content (case-insensitive)')
+    common_options(doc_search)
+    doc_search.add_argument('text', metavar='TEXT')
+    doc_search.add_argument('dir', nargs='?', default='notes', metavar='DIR')
+    doc_move = docs.add_parser('move', help='move or rename a doc, keeping its history')
+    common_options(doc_move)
+    doc_move.add_argument('path')
+    doc_move.add_argument('new_path', metavar='NEW_PATH')
+    doc_delete = docs.add_parser('delete', help='delete a doc recoverably; restore with doc revert PATH TAG')
+    common_options(doc_delete)
+    doc_delete.add_argument('path')
     doc_read = docs.add_parser('read', help='print a doc and its version tag')
     common_options(doc_read)
     doc_read.add_argument('path')
@@ -161,7 +172,7 @@ def build_parser():
     doc_revert.add_argument('tag', metavar='TAG')
     doc_revert.add_argument('--base', metavar='TAG', help='the version you last read (default: the file now)')
     doc_revert.add_argument('--merge', action='store_true', help='on overlapping changes, write conflict markers instead of refusing')
-    for writer in (doc_new, doc_edit, doc_resolve, doc_revert):
+    for writer in (doc_new, doc_edit, doc_resolve, doc_revert, doc_move, doc_delete):
         writer.add_argument('--as', dest='as_name', metavar='NAME', help='who is writing when no herdr pane tells (default: tom)')
     return parser
 
@@ -202,6 +213,19 @@ def doc_command(args, project, settings):
             rows = docs.list_docs(root, roots, args.dir, state, keep)
             lines = [f"{r['path']}  {r['title']}  ({r['editor'] or '-'}, {r['changed']})  {r['version']}" + ('  CONFLICTED' if r['conflicted'] else '') for r in rows]
             output(rows, args, '\n'.join(lines) or f'no docs in {args.dir}')
+        elif args.doc_command == 'search':
+            root, _ = docs.locate(project, args.dir)
+            rows = docs.search_docs(root, roots, args.text, args.dir)
+            output(rows, args, '\n'.join(f"{r['path']}:{r['line']}  {r['section'] or '-'}  {r['text']}" for r in rows) or 'no matches')
+        elif args.doc_command == 'move':
+            root, state = docs.locate(project, args.path)
+            new_root, _ = docs.locate(project, args.new_path)
+            result = docs.move_doc(root, roots, args.path, args.new_path, new_root=new_root, state_root=state, who=who, keep=keep)
+            output(result, args, f"moved {result['from_path']} to {result['path']} (version {result['version']})")
+        elif args.doc_command == 'delete':
+            root, state = docs.locate(project, args.path)
+            result = docs.delete_doc(root, roots, args.path, state_root=state, who=who, keep=keep)
+            output(result, args, f"deleted {result['path']}; restore with `tmv doc revert {result['path']} {result['version']}`")
         elif args.doc_command == 'read':
             root, state = docs.locate(project, args.path)
             result = docs.read_doc(root, roots, args.path, args.section, state, keep)

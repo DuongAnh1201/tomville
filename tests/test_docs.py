@@ -470,3 +470,130 @@ def test_cli_log_diff_revert_and_attribution(tmp_path, capsys, monkeypatch):
     (tmp_path / '.tomville').mkdir(exist_ok=True)
     (tmp_path / '.tomville/ville.toml').write_text('[docs]\nkeep_versions = 0\n')
     assert run('list')[0] == 2
+
+
+# --- search, move and recoverable delete (M21) ---------------------------------------------
+
+def test_search_titles_text_sections_and_safety(tmp_path):
+    (tmp_path / 'notes').mkdir()
+    (tmp_path / 'notes/a.md').write_text('Before NEEDLE\n# Needle title\n## Child\nNeedle text\n```\n# fake needle\n```\n')
+    (tmp_path / 'notes/code.py').write_text('needle')
+    (tmp_path / 'notes/escape.md').symlink_to(tmp_path.parent / 'outside.md')
+    hits = docs.search_docs(tmp_path, ('notes',), 'nEeDlE')
+    assert [(h['line'], h['section']) for h in hits] == [(1, None), (2, 'Needle title'),
+                                                               (4, 'Needle title > Child'), (6, 'Needle title > Child')]
+    assert hits[2]['text'] == 'Needle text' and hits[2]['path'] == 'notes/a.md'
+    assert docs.search_docs(tmp_path, ROOTS, 'absent') == []
+    assert docs.search_docs(tmp_path, ROOTS, 'needle', 'missing') == []
+    for text, folder, message in [(' ', 'notes', 'empty'), ('x', '..', 'outside'),
+                                  ('x', 'private', 'not under'), ('x', 'notes/a.md', 'not a folder')]:
+        with pytest.raises(docs.DocError, match=message):
+            docs.search_docs(tmp_path, ('notes',), text, folder)
+
+
+def test_move_keeps_history_versions_and_conflict_state(note):
+    root, path, tag = note
+    edited = edit(root, tag, 'tail\n', mode='append')
+    history = log(root)
+    docs.move_doc(root, ROOTS, 'notes/plan.md', 'notes/sub/renamed.md', who='codex1', keep=2)
+    assert not path.exists()
+    new_path = root / 'notes/sub/renamed.md'
+    assert new_path.read_text() == NOTE + 'tail\n'
+    entries = docs.log_doc(root, ROOTS, 'notes/sub/renamed.md')
+    assert entries[:-1] == history
+    assert entries[-1]['op'] == 'move' and entries[-1]['from_path'] == 'notes/plan.md'
+    assert docs.load_object(root, tag) == NOTE
+    assert '+tail' in docs.diff_doc(root, ROOTS, 'notes/sub/renamed.md', since=tag)['diff']
+    docs.revert_doc(root, ROOTS, 'notes/sub/renamed.md', tag)
+    assert new_path.read_text() == NOTE
+    docs.edit_doc(root, ROOTS, 'notes/sub/renamed.md', tag, 'theirs\n')
+    docs.edit_doc(root, ROOTS, 'notes/sub/renamed.md', tag, 'ours\n', merge=True)
+    docs.move_doc(root, ROOTS, 'notes/sub/renamed.md', 'notes/final.md')
+    assert docs.is_conflicted(root, 'notes/final.md')
+    assert not docs.is_conflicted(root, 'notes/sub/renamed.md')
+    with pytest.raises(docs.DocError, match='unresolved'):
+        docs.edit_doc(root, ROOTS, 'notes/final.md', edited['version'], 'oops')
+
+
+def test_move_refuses_targets_and_unsafe_paths(note, tmp_path):
+    root, path, tag = note
+    (root / 'notes/existing.md').write_text('keep')
+    (root / 'notes/dangling.md').symlink_to(root / 'notes/missing.md')
+    (root / 'notes/link').symlink_to(tmp_path.parent)
+    for dest, message in [('notes/existing.md', 'already exists'), ('notes/plan.md', 'already exists'),
+                          ('notes/dangling.md', 'already exists'), ('../out.md', 'outside'),
+                          ('notes/link/out.md', 'outside'), ('notes/no.py', 'only .md'), ('out.md', 'not under')]:
+        with pytest.raises(docs.DocError, match=message):
+            docs.move_doc(root, ('notes',), 'notes/plan.md', dest)
+        assert path.read_text() == NOTE
+    assert (root / 'notes/existing.md').read_text() == 'keep'
+
+
+def test_deleted_history_diff_and_restore(note):
+    root, path, tag = note
+    edited = edit(root, tag, 'tail\n', mode='append')
+    deleted = docs.delete_doc(root, ROOTS, 'notes/plan.md', who='codex1', keep=1)
+    assert not path.exists() and deleted['version'] == edited['version']
+    entries = log(root)
+    assert entries[-1]['op'] == 'delete' and entries[-1]['who'] == 'codex1'
+    assert docs.load_object(root, deleted['version']) == NOTE + 'tail\n'
+    assert '-tail' in docs.diff_doc(root, ROOTS, 'notes/plan.md')['diff']
+    with pytest.raises(docs.DocConflict, match='deleted'):
+        docs.revert_doc(root, ROOTS, 'notes/plan.md', deleted['version'], base_tag=deleted['version'])
+    restored = docs.revert_doc(root, ROOTS, 'notes/plan.md', deleted['version'])
+    assert restored['written'] and path.read_text() == NOTE + 'tail\n'
+    assert log(root)[-1]['op'] == 'revert'
+    with pytest.raises(docs.DocError, match='no deleted doc'):
+        docs.revert_doc(root, ROOTS, 'notes/unknown.md', deleted['version'])
+
+
+def test_delete_restore_exact_bytes_and_conflicts(tmp_path):
+    path = tmp_path / 'notes/exact.md'
+    path.parent.mkdir()
+    content = b'# Exact\r\n\r\nno final newline'
+    path.write_bytes(content)
+    result = docs.delete_doc(tmp_path, ROOTS, 'notes/exact.md')
+    docs.revert_doc(tmp_path, ROOTS, 'notes/exact.md', result['version'])
+    assert path.read_bytes() == content
+    path.write_text('<<<<<<< ours\nx\n=======\ny\n>>>>>>> theirs\n')
+    result = docs.delete_doc(tmp_path, ROOTS, 'notes/exact.md')
+    restored = docs.revert_doc(tmp_path, ROOTS, 'notes/exact.md', result['version'])
+    assert restored['conflicted']
+    with pytest.raises(docs.DocError, match='unresolved'):
+        docs.edit_doc(tmp_path, ROOTS, 'notes/exact.md', result['version'], 'oops')
+
+
+def test_cli_search_move_delete_restore(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv('TOMVILLE_CONFIG', str(tmp_path / 'user.toml'))
+    monkeypatch.setattr('tomville.core.tasks.agent_from_pane', lambda: None)
+    base = ['-C', str(tmp_path), '--json']
+
+    def run(*argv):
+        code = main(['doc', *argv, *base])
+        return code, json.loads(capsys.readouterr().out)
+
+    assert run('new', 'notes/p.md', '--title', 'Find Me')[0] == 0
+    assert run('search', 'find')[1][0]['section'] == 'Find Me'
+    assert run('search', 'absent') == (0, [])
+    assert run('move', 'notes/p.md', 'notes/new/q.md', '--as', 'codex1')[0] == 0
+    assert run('log', 'notes/new/q.md')[1][-1]['who'] == 'codex1'
+    code, deleted = run('delete', 'notes/new/q.md', '--as', 'tom')
+    assert code == 0 and run('log', 'notes/new/q.md')[1][-1]['op'] == 'delete'
+    assert run('revert', 'notes/new/q.md', deleted['version'])[0] == 0
+    assert (tmp_path / 'notes/new/q.md').read_text() == '# Find Me\n\n'
+    assert run('move', 'notes/new/q.md', '../escape.md')[0] == 2
+
+
+def test_move_between_shared_notes_and_checkout(tmp_path):
+    shared, checkout = tmp_path / 'shared', tmp_path / 'checkout'
+    shared.mkdir()
+    checkout.mkdir()
+    original = docs.new_doc(shared, ROOTS, 'notes/p.md', 'Plan')
+    docs.move_doc(shared, ROOTS, 'notes/p.md', 'docs/p.md', new_root=checkout, state_root=shared)
+    assert not (shared / 'notes/p.md').exists()
+    assert (checkout / 'docs/p.md').read_text() == '# Plan\n\n'
+    assert [e['op'] for e in docs.log_doc(checkout, ROOTS, 'docs/p.md', state_root=shared)] == ['new', 'move']
+    docs.delete_doc(checkout, ROOTS, 'docs/p.md', state_root=shared)
+    docs.revert_doc(checkout, ROOTS, 'docs/p.md', original['version'], state_root=shared)
+    assert not (checkout / '.tomville/doc-objects').exists()
+    assert (checkout / 'docs/p.md').read_text() == '# Plan\n\n'

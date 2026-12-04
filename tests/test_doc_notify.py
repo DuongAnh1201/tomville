@@ -176,3 +176,18 @@ def test_doc_watch_pings_only_for_watched_docs(bridge):
     assert bridge.bot.send.call_args.args[1] == '📄 codex1 edited notes/plan.md › Rollout'
     say(bridge, '/doc unwatch notes/plan.md')
     assert tg.load_config(bridge.settings)['doc_watch'] == []
+
+
+def test_watch_and_event_text_for_move_delete_restore(project):
+    assert changes(project) == []
+    moved = docs.move_doc(project, ROOTS, 'notes/plan.md', 'notes/new.md', who='codex1')
+    found = changes(project)
+    assert [watch.format_change(c) for c in found] == ['Doc notes/new.md moved by codex1']
+    assert docs.event_text(found[0]) == 'codex1 moved notes/new.md'
+    docs.delete_doc(project, ROOTS, 'notes/new.md', who='codex1')
+    found = changes(project)
+    assert [watch.format_change(c) for c in found] == ['Doc notes/new.md deleted by codex1']
+    assert docs.event_text(found[0]) == 'codex1 deleted notes/new.md'
+    docs.revert_doc(project, ROOTS, 'notes/new.md', moved['version'])
+    assert [watch.format_change(c) for c in changes(project)] == ['Doc notes/new.md reverted by tom']
+    assert changes(project) == []
