@@ -137,6 +137,7 @@ The lead knows when you finish because herdr reports your status (`done`, `block
 - Python 3.11+ (the tablet has 3.14), `uv`, Textual, pytest. Add dependencies with `uv add`.
 - Code goes in `src/tomville/`: `core/` has no UI code; `tui/` is the terminal front end.
 - Keep it simple and small. Match the style of the code around you.
+- **Type hints are required (Tom's rule).** Every new or changed Python function and method has type hints on all parameters and the return value, `-> None` included. Use modern syntax (`list[str]`, `dict[str, int]`, `Path | None`), with `from __future__ import annotations` at the top of the file when needed, and avoid `Any` unless nothing better fits. Don't rewrite untouched code just to add hints; add them to a function when you change it. Code in other languages uses that language's types the same way (for example TypeScript, never plain JS). The lead checks this before merging.
 
 ## This machine
 
