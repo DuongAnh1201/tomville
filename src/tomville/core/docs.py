@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from dataclasses import dataclass
 import datetime as dt
 import difflib
+import errno
 import fcntl
 import hashlib
 import json
@@ -271,9 +272,17 @@ def move_doc(root, names, path, new_path, *, new_root=None, state_root=None, who
         target.parent.mkdir(parents=True, exist_ok=True)
         # link publishes the complete file atomically and refuses a racing target.
         try:
-            os.link(real, target)
+            try:
+                os.link(real, target)
+            except OSError as exc:
+                if exc.errno != errno.EXDEV:
+                    raise
+                # Stage on the target filesystem, then publish there without overwriting.
+                write_atomic(target, text, replace=False)
         except FileExistsError as exc:
             raise DocError(f'{new_path}: already exists') from exc
+        except OSError as exc:
+            raise DocError(f'{path}: could not move to {new_path}: {exc.strerror or exc}') from exc
         real.unlink()
         mark = _mark(root, rel)
         if mark.exists():

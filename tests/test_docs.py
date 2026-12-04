@@ -597,3 +597,45 @@ def test_move_between_shared_notes_and_checkout(tmp_path):
     docs.revert_doc(checkout, ROOTS, 'docs/p.md', original['version'], state_root=shared)
     assert not (checkout / '.tomville/doc-objects').exists()
     assert (checkout / 'docs/p.md').read_text() == '# Plan\n\n'
+
+
+@pytest.mark.parametrize('outcome', ['success', 'existing', 'unavailable'])
+def test_move_across_filesystems(note, monkeypatch, outcome):
+    import errno
+
+    root, source, tag = note
+    original = source.read_bytes()
+    target = root / 'notes/elsewhere/moved.md'
+    link = os.link
+    calls = []
+
+    def cross_device(src, dest):
+        calls.append((src, dest))
+        if src == source:
+            raise OSError(errno.EXDEV, 'Invalid cross-device link')
+        assert src.parent == target.parent  # the staged copy lives on the destination filesystem
+        assert src.read_bytes() == original
+        if outcome == 'existing':
+            target.write_text('racing writer\n')
+        elif outcome == 'unavailable':
+            raise OSError(errno.EOPNOTSUPP, 'Operation not supported')
+        return link(src, dest)
+
+    monkeypatch.setattr(os, 'link', cross_device)
+    if outcome == 'success':
+        docs.move_doc(root, ROOTS, 'notes/plan.md', 'notes/elsewhere/moved.md')
+        assert not source.exists() and target.read_bytes() == original
+        assert docs.log_doc(root, ROOTS, 'notes/elsewhere/moved.md')[-1]['op'] == 'move'
+        docs.revert_doc(root, ROOTS, 'notes/elsewhere/moved.md', tag)
+    else:
+        message = 'already exists' if outcome == 'existing' else 'could not move'
+        with pytest.raises(docs.DocError, match=message):
+            docs.move_doc(root, ROOTS, 'notes/plan.md', 'notes/elsewhere/moved.md')
+        assert source.read_bytes() == original
+        assert not any(e['op'] == 'move' for e in docs.log_doc(root, ROOTS, 'notes/plan.md'))
+        if outcome == 'existing':
+            assert target.read_text() == 'racing writer\n'
+        else:
+            assert not target.exists()
+    assert len(calls) == 2
+    assert not list(target.parent.glob('.*.tmp'))
