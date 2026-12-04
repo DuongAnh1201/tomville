@@ -242,6 +242,16 @@ Anything else: the facts plus `herdr agent explain`. `tmv doctor` runs the same 
 
 **Shutdown (updated with Tom's approval, 2026-10-18, #49).** `tmv down` / `--office` closes only the recorded office tab and keeps every agent working. `tmv down --agents` lists configured agents with their statuses and asks once `Stop them? [y/N]` (`--yes` required non-interactively), then stops workers, secretary, lead and office in that order. It includes pre-existing ville agents: their panes remain at the shell; panes owned in `.tomville/team.json` close. The caller's own pane is kept, as are worktrees and agents outside the ville. `tmv down NAME` keeps the original single-owned-agent behavior. `NAME`, `--office` and `--agents` cannot be combined.
 
+## Docs app (M21)
+
+Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing commands, flags or version tags:
+
+- `tmv doc` with no subcommand, in a terminal, opens a menu-driven Textual app: **Places** (Team notes in `notes/`, Project docs in the repo; the place and its folder are always shown), **List**, **Open**, **New** (choose where to save), **Edit**, **History** with restore, **Conflicts**, **Search**, **Move/Rename**, **Delete** (recoverable).
+- It lists only docs (`.md`), never code, and shows them formatted, not as raw Markdown. Editing uses a text area with a preview toggle.
+- The subcommands (`list`, `read`, `new`, `edit`, …) stay unchanged: agents and scripts use them. The app calls the same `core/docs.py`, so version tags, 3-way merge, conflicts, the log and the notices (watch, office, secretary, Telegram) all apply to Tom's edits.
+- Project docs follow the PR rule: the app saves Tom's edit as a draft in `.tomville/doc-drafts/`; the lead applies it on a branch and opens the PR. Nothing is written to `main`.
+- Later: open the same app from the office.
+
 ## Later updates
 
 Ideas saved for after the current plan. Not in any milestone yet.
