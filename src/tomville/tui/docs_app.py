@@ -21,6 +21,7 @@ from textual.widgets.option_list import Option
 
 from tomville.core import docs
 from tomville.tui.docs_edit import Ask, Editor, NewDoc
+from tomville.tui.docs_history import History, Resolve
 
 POLL_SECONDS = 2.0  # gentle on the tablet: one log stat and a walk of notes/ per poll
 EMPTY = '*Pick a doc from the list on the left.*'
@@ -93,7 +94,7 @@ class DocsApp(App):
         Binding('slash', "soon('Search')", 'Search'),
         Binding('n', 'new', 'New'),
         Binding('e', 'edit', 'Edit'),
-        Binding('h', "soon('History')", 'History'),
+        Binding('h', 'history', 'History'),
         Binding('r', 'refresh', 'Refresh'),
         Binding('q', 'quit', 'Quit'),
     ]
@@ -215,7 +216,7 @@ class DocsApp(App):
         row = next((r for r in self.rows if r['path'] == result['path']), None)
         title = Text()
         if result['conflicted']:
-            title.append('⚠ conflicted: fix the markers, then resolve  ', style='bold yellow')
+            title.append('⚠ conflicted: press e to resolve  ', style='bold yellow')
         title.append(row['title'] if row else result['path'], style='bold')
         title.append(f"  {result['path']} · {result['version']}", style='dim')
         if place.key == 'project':
@@ -270,7 +271,7 @@ class DocsApp(App):
     # --- new and edit (screens in docs_edit.py) ------------------------------------------------
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        if action in ('new', 'edit', 'soon', 'refresh'):
+        if action in ('new', 'edit', 'history', 'soon', 'refresh'):
             return len(self.screen_stack) == 1  # only on the main screen, never while typing elsewhere
         if action == 'quit':
             return not isinstance(self.screen, ModalScreen)
@@ -360,9 +361,9 @@ class DocsApp(App):
             self.notify(str(exc), severity='error')
             return
         if result['conflicted']:
-            self.notify(f"{result['path']} has unresolved conflicts; resolving them in the app comes with #131 "
-                        f"(for now: fix the markers in an editor, then `tmv doc resolve {result['path']}`).",
-                        severity='warning', timeout=10)
+            marked = [e for e in docs.log_by_path(place.state).get(result['path'], []) if e.get('conflicted')]
+            self.push_screen(Resolve(place, result['path'], result['version'], result['text'],
+                                     marked[-1]['who'] if marked else ''), self.edited)
             return
         text = result['text']
         if section:
@@ -372,6 +373,12 @@ class DocsApp(App):
                 self.notify(f'{exc}. Editing the whole doc.', timeout=8)
                 section = None
         self.push_screen(Editor(place, result['path'], section, result['version'], text), self.edited)
+
+    def action_history(self) -> None:
+        if not self.open_path or not self.version:
+            self.notify('Open a doc first.')
+            return
+        self.push_screen(History(self.place, self.open_path, self.version), self.edited)
 
     async def edited(self, _: object) -> None:
         await self.action_refresh()
