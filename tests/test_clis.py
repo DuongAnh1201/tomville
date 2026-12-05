@@ -149,7 +149,7 @@ def test_other_kind_files_are_basics_only(kind: str) -> None:
     text = (FILES / f'{kind}.toml').read_text(encoding='utf-8')
     own = tomllib.loads(text)
     assert not set(own) & set(HOOK_KEYS)
-    assert set(own) <= {'model_flag', 'quit_command', 'start_args', 'missing'}
+    assert set(own) <= {'model_flag', 'quit_command', 'start_args', 'missing', 'model_unconfirmed'}
     profile = clis.load(kind)
     assert profile.hooks_path() is None and profile.events == {} and profile.owner_check == 'pane'
     assert set(profile.missing) == set(clis.FEATURES)
