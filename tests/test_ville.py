@@ -322,6 +322,17 @@ def test_rules_skip_a_claude_md_that_imports_agents_md(tmp_path):
     assert ville.install_rules(tmp_path, make_settings()) == []
 
 
+@pytest.mark.parametrize('claude_md', ['@AGENTS.md\n', '@AGENTS.md'])
+def test_rules_leave_a_claude_md_that_only_imports_agents_md(tmp_path: Path, claude_md: str) -> None:
+    # #150: AGENTS.md is the one rulebook; CLAUDE.md is just the import line and stays exactly that.
+    (tmp_path / 'CLAUDE.md').write_text(claude_md)
+    changed = ville.install_rules(tmp_path, make_settings())
+    assert [p.name for p in changed] == ['AGENTS.md']
+    assert (tmp_path / 'CLAUDE.md').read_text() == claude_md
+    assert ville.RULES_START in (tmp_path / 'AGENTS.md').read_text()
+    assert ville.install_rules(tmp_path, make_settings()) == []
+
+
 # --- the secretary works with any team (#139) --------------------------------------------------
 
 def secretary_ville(lead_kind: str = 'claude', worker_kind: str = 'claude', email: str = 'owner@example.invalid',

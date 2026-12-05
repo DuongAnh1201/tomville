@@ -2,6 +2,8 @@
 
 Read these before any work, every time you start.
 
+AGENTS.md is the only rules file. CLAUDE.md just imports it; don't add rules there. Hooks are CLI settings, not rules, and live per CLI (see #149).
+
 ## The project
 
 Tomville is a retro game view of an agent team, built on top of herdr. Before you change anything, read:
@@ -74,6 +76,8 @@ Post it with `gh issue comment N --body-file <file>`:
 
 ## For the lead
 
+- You follow the same no-`main` rule as everyone: your own work goes through an issue, a branch and a PR too.
+- You merge PRs into `main` only with the steps in [When a PR is opened](#when-a-pr-is-opened) below: conflict check, review and tests, the milestone Check, the issue comment, then squash-merge.
 - Handle `Draft PATH saved by WHO` notices like a PR request: inspect with `tmv doc draft show ID`, apply with `tmv doc draft apply ID` on a branch, review/test and open an issue-linked PR; drop the draft after handling it.
 
 GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board] watch = true`, keep `tmv watch` running in the background at all times. It checks GitHub every `[board] check_seconds`, exits with one line per change, and remembers its baseline in the ignored `.tomville/watch.json`. After handling a change, restart it immediately when enabled. With watching off, there is no requirement to run it; manual `tmv watch` still works. Telegram pings are independent of this setting.
@@ -83,7 +87,7 @@ GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board
 - New issue: label and assign it, or ask Tom.
 - Review requests, submitted reviews, changes requested and CI red/green: inspect the affected PR and apply the same team/outside policy.
 
-When a PR is opened:
+### When a PR is opened
 
 1. **Check for conflicts:** `gh pr view P --json mergeable,mergeStateStatus`.
    - `CONFLICTING`: ask the author to update their branch (`git fetch origin && git rebase origin/main`, fix the conflicts, `git push --force-with-lease`), then check again. Resolve it yourself only if the author is gone.
