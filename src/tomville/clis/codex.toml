@@ -1,0 +1,27 @@
+# Codex CLI: only what differs from default.toml.
+# Loaded by tomville.core.clis; the format is described there.
+# Hook contract checked against codex-cli 0.171.0 (see README, #149 and #155).
+
+hooks_env = "CODEX_HOME"
+hooks_dir = "~/.codex"
+hooks_file = "hooks.json"
+answer_format = "claude-json"     # Codex reads the same PermissionRequest decision
+owner_check = "session"           # a shared daemon can hand hooks another pane's env (#155)
+session_marker = "turn_id"        # a payload key only Codex sends
+start_args = ["--no-daemon"]      # keep hooks and herdr's SessionStart in the agent's own pane
+quit_command = "/quit"
+process_name = "codex"            # the process herdr shows for this CLI
+isolation_flag = "--no-daemon"    # a manually started lead must show it before its session is pinned
+
+[events]
+prompt-log = { event = "PreToolUse", matcher = "Bash" }
+permission-request = { event = "PermissionRequest", matcher = "*" }
+stop = { event = "Stop" }
+
+# Why a Tomville hook is missing, shown by `tmv setup` and `tmv up`.
+[missing]
+permission-denied = "Telegram denial notices are off (no PermissionDenied event)"
+ask-user-question = "Telegram dialog answers are off (no compatible question-response hook); final-text questions use Stop"
+
+[notes]
+setup = "review and trust the Tomville hooks in Codex /hooks; enable [features] hooks = true if disabled; config and trust are unchanged"

@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from tomville.core import messages, team, leads
+from tomville.core import clis, messages, team, leads
 from tomville.core.models import Message
 from tomville.core.questions import question_lines
 from tomville.core.locks import file_lock
@@ -98,15 +98,17 @@ def resolve_ville(cwd, pane):
 
 
 def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, object], pane: str) -> bool:
-    """Codex hooks must match a pinned lead session; an inherited pane alone proves nothing."""
+    """Hooks of a session-checked CLI (clis/<kind>.toml `owner_check = "session"`, e.g. Codex)
+    must match the pinned lead session; an inherited pane alone proves nothing."""
     state = team.load_state(project)
     spec = settings.agents.get(settings.lead)
     kind = state.get('lead_kind') or (spec.kind if spec else None)
-    if kind != 'codex' and 'turn_id' not in payload:
-        return True  # Claude's existing pane/ville checks still apply.
+    by_session = clis.load(kind if isinstance(kind, str) else None).owner_check == 'session'
+    if not by_session and not clis.session_payload(payload):
+        return True  # pane-checked leads (Claude): the existing pane/ville checks still apply.
     pinned = state.get('lead_session_id')
     session = payload.get('session_id')
-    return (kind == 'codex' and state.get('lead_pane') == pane
+    return (by_session and state.get('lead_pane') == pane
             and isinstance(pinned, str) and bool(pinned)
             and isinstance(session, str) and session == pinned)
 
@@ -149,6 +151,8 @@ def submit(project, settings, pane, kind, payload, now):
     return data
 
 
+# denial() and result() write the 'claude-json' answer format, the only one in
+# clis.ANSWER_FORMATS; a CLI with another format needs its writer here first.
 def denial(kind, reason):
     if kind == 'permission-request':
         return {'hookSpecificOutput': {'hookEventName': 'PermissionRequest', 'decision': {'behavior': 'deny', 'message': reason}}}

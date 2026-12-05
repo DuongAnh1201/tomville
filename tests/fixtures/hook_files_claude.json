@@ -1,0 +1,61 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "d=$(cat); case \"$d\" in *\"agent prompt\"*) printf %s \"$d\" | tmv hook claude-pre-tool-use;; esac; exit 0",
+            "timeout": 10
+          }
+        ],
+        "matcher": "Bash"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tmv hook ask-user-question",
+            "timeout": 660
+          }
+        ],
+        "matcher": "AskUserQuestion"
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tmv hook permission-request",
+            "timeout": 660
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tmv hook permission-denied",
+            "timeout": 10
+          }
+        ],
+        "matcher": "*"
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "tmv hook stop",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

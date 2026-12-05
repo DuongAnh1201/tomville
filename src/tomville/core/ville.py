@@ -2,15 +2,15 @@
 
 A ville is `.tomville/ville.toml` in the project, plus three things set up around
 it: the GitHub board labels, the `tmv send` / `tmv task` rules in `AGENTS.md`
-(`CLAUDE.md` imports it when present), and hooks for the lead's CLI, including
-logging direct `herdr agent prompt` calls.
+(`CLAUDE.md` imports it when present), and hooks for the lead's CLI (as its
+`tomville/clis/<kind>.toml` profile lists them), including logging direct
+`herdr agent prompt` calls.
 Every step is safe to run again.
 """
 
 from __future__ import annotations
 
 import json
-import os
 import re
 import subprocess
 from collections.abc import Callable, Sequence
@@ -19,6 +19,7 @@ from pathlib import Path
 
 import tomli_w
 
+from tomville.core import clis
 from tomville.core.commands import run_command
 from tomville.core.settings import AgentSpec, OfficeSettings, read_toml, settings_from_data
 from tomville.core.sprites import available_pets
@@ -28,6 +29,15 @@ VILLE = Path('.tomville') / 'ville.toml'
 RULES_START, RULES_END = '<!-- tomville:start -->', '<!-- tomville:end -->'
 HOOK_COMMAND = 'd=$(cat); case "$d" in *"agent prompt"*) printf %s "$d" | tmv hook claude-pre-tool-use;; esac; exit 0'
 HOOK_MARKER = 'tmv hook claude-pre-tool-use'
+# Tomville's hooks, in the order they are written: (marker that finds our entry, command, timeout).
+# Which of them a CLI gets, and under which event and matcher, comes from its clis/<kind>.toml.
+TOMVILLE_HOOKS = {
+    'prompt-log': (HOOK_MARKER, HOOK_COMMAND, 10),
+    'ask-user-question': ('tmv hook ask-user-question', 'tmv hook ask-user-question', 660),
+    'permission-request': ('tmv hook permission-request', 'tmv hook permission-request', 660),
+    'permission-denied': ('tmv hook permission-denied', 'tmv hook permission-denied', 10),
+    'stop': ('tmv hook stop', 'tmv hook stop', 10),
+}
 RULER = '|..|..|..|..|..|..|..|..|\n|🐱|🐶|🐑|🐸|🦊|🐼|🤖|👾|'
 Ask = Callable[[str, str], str]  # (question, default) -> answer
 KINDS = ('claude', 'codex', 'gemini', 'cursor', 'opencode', 'copilot', 'pi', 'amp', 'grok', 'qwen', 'kimi')  # a few `herdr agent start --kind` values
@@ -344,26 +354,28 @@ def install_rules(project: Path, settings: OfficeSettings) -> list[Path]:
     return changed
 
 
+def hooks_path(kind: str) -> Path | None:
+    """The hooks file Tomville writes for this kind, or None when it writes none."""
+    return clis.load(kind).hooks_path()
+
+
 def claude_settings_path() -> Path:
-    return Path(os.environ.get('CLAUDE_CONFIG_DIR', Path.home() / '.claude')).expanduser() / 'settings.json'
+    path = hooks_path('claude')
+    assert path is not None  # clis/claude.toml ships with Tomville
+    return path
 
 
 def install_hook(path: Path, kind: str = 'claude') -> str:
     """Install the supported hooks for this CLI, preserving other hooks and trust settings."""
-    if kind not in ('claude', 'codex'):
+    profile = clis.load(kind)
+    if profile.hooks_path() is None:
         raise ValueError(f'no hook installer for lead kind {kind}')
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict):
         raise ValueError(f'{path} does not look like {kind} hook settings')
     before = json.dumps(data, sort_keys=True)
-    definitions = [('PreToolUse', 'Bash', HOOK_MARKER, HOOK_COMMAND, 10),
-                   ('PreToolUse', 'AskUserQuestion', 'tmv hook ask-user-question', 'tmv hook ask-user-question', 660),
-                   ('PermissionRequest', '*', 'tmv hook permission-request', 'tmv hook permission-request', 660),
-                   ('PermissionDenied', '*', 'tmv hook permission-denied', 'tmv hook permission-denied', 10),
-                   ('Stop', None, 'tmv hook stop', 'tmv hook stop', 10)]
-    if kind == 'codex':
-        definitions = [definition for definition in definitions if definition[0] in ('PermissionRequest', 'Stop')
-                       or definition[1] == 'Bash']
+    definitions = [(profile.events[hook].event, profile.events[hook].matcher, marker, command, timeout)
+                   for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events]
     owned = any(marker in before for _, _, marker, _, _ in definitions)
     for event, matcher, marker, command, timeout in definitions:
         entries = data.setdefault('hooks', {}).setdefault(event, [])
@@ -398,23 +410,19 @@ def lead_kind(settings: OfficeSettings) -> str:
 
 
 def codex_hooks_path() -> Path:
-    return Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')).expanduser() / 'hooks.json'
+    path = hooks_path('codex')
+    assert path is not None  # clis/codex.toml ships with Tomville
+    return path
 
 
 def hook_notices(settings: OfficeSettings) -> list[str]:
     """Feature gaps, also printed by up without installing or changing user configuration."""
     kind = lead_kind(settings)
-    if kind == 'claude':
-        return []
-    if kind == 'codex':
-        return [
-            'lead codex: Telegram denial notices are off (no PermissionDenied event)',
-            'lead codex: Telegram dialog answers are off (no compatible question-response hook); final-text questions use Stop',
-            'lead codex: review and trust the Tomville hooks in Codex /hooks; enable [features] hooks = true if disabled; config and trust are unchanged',
-        ]
-    return [f'lead {kind}: no hooks; {feature} unavailable' for feature in (
-        'Telegram approval routing', 'Telegram denial notices', 'Telegram dialog answers',
-        'Telegram final-text questions / finish hook', 'direct agent-prompt logging')]
+    profile = clis.load(kind)
+    prefix = f'lead {kind}: ' + ('' if profile.hooks_path() else 'no hooks; ')
+    lines = [prefix + profile.missing.get(hook, f'{feature} unavailable')
+             for hook, feature in clis.FEATURES.items() if hook not in profile.events]
+    return lines + [f'lead {kind}: {note}' for note in profile.notes.values()]
 
 
 STEPS = ('labels', 'rules', 'hook')
@@ -436,8 +444,10 @@ def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], cla
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))
             elif step == 'hook':
                 kind = lead_kind(settings)
-                if kind in ('claude', 'codex'):
-                    target = codex_hooks_path() if kind == 'codex' else claude_settings
+                target = hooks_path(kind)
+                if target is not None:
+                    if kind == 'claude':
+                        target = claude_settings  # `--claude-settings FILE` names Claude's file only
                     say(f'hook: {install_hook(target, kind)} in {target}')
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
