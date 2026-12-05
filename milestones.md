@@ -312,12 +312,15 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 **Check:** Tom runs `tmv doc` in a terminal, creates `notes/check.md` in a new folder and edits its Repro section while an agent edits another section through `tmv doc edit`: both survive and the app shows the agent's change live. Both editing the same section opens the clash screen; merging with markers then resolving in the app clears it. History shows every change and restores an old version. Search finds a word and opens its section; rename and delete then restore keep the history. Editing `README.md` in the app saves a draft, leaves the file unchanged, and the lead's `tmv watch` reports it.
 
+**Done:** 2026-12-04 · PR #154. Accepted by Tom after using the app himself ("it's good for now"). Not every step of the Check above was run live; the merge, clash, history and draft paths are covered by the tests in #127–#132 and #146.
+
 ---
 
 ## Changes
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-04: M21 Docs app done, accepted by Tom (#153). Not released to PyPI yet at Tom's request; install from GitHub for the app.
 - 2026-12-04: M21 Docs app added at Tom's approval (#126): `tmv doc` with no subcommand opens a menu-driven Docs app; subcommands stay for agents; Project-doc edits become drafts for a PR. Issues #127–#132. M20 is taken by the open UI2 work (#115, #116, #120).
 - 2026-12-01: M19 Phase 1 added from `PhatLocal/12-01-2026_ideas.txt` and Tom's event-to-resolution workflow (#112). Filterable timeline, configurable alerts, replay, and metrics stay in later phases.
 - 2026-11-03: Release 0.3.0 to PyPI: M18 shared Markdown docs, pane fix for herdr 0.9.5, rules block in AGENTS.md only, tests isolated from the live ville. 0.2.1 had been merged but never tagged, so its Telegram fixes ship here (#110). M18 done.
