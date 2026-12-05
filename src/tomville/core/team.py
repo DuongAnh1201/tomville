@@ -15,7 +15,7 @@ import time
 from tomville.core.commands import run_command
 from tomville.core import leads
 from tomville.core.herdr_cli import argv, usage_hint
-from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec
+from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec, OfficeSettings
 
 STATE = Path('.tomville/team.json')
 ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
@@ -188,7 +188,42 @@ def make_place(project, spec, lead_pane, previous_pane=None):
     return {'pane': pane['pane_id'], 'terminal': pane.get('terminal_id'), 'place': spec.place, 'kind': spec.kind}
 
 
-def up(project, settings):
+def pin_lead_session(project: Path, state: dict[str, object], agent: dict[str, object], *, fresh: bool = False) -> None:
+    """Keep the lead's first session ID for this pane/terminal, not later SessionStart reports.
+
+    A shared Codex daemon can overwrite herdr's session metadata. Reusing the same
+    pane must not repin that poisoned value; a fresh launch or replacement pane can.
+    """
+    same_pane = state.get('lead_pane') == agent.get('pane_id')
+    terminal = agent.get('terminal_id')
+    same_terminal = not terminal or state.get('lead_terminal') == terminal
+    pinned = state.get('lead_session_id')
+    if not fresh and same_pane and same_terminal and isinstance(pinned, str) and pinned:
+        return
+    session = agent.get('agent_session')
+    value = session.get('value') if isinstance(session, dict) and session.get('kind') == 'id' else None
+    state.pop('lead_session_id', None)
+    if not isinstance(value, str) or not value:
+        return
+    kind = agent.get('agent') or (session.get('agent') if isinstance(session, dict) else None)
+    if kind == 'codex' and not fresh:
+        # Never establish the first pin from a legacy shared-daemon session. A
+        # manually started lead must also demonstrate the isolated CLI flag.
+        try:
+            info = herdr(project, 'pane', 'process-info', '--pane', agent['pane_id'], timeout=5)
+            process_info = info.get('process_info')
+            foreground = process_info.get('foreground_processes', []) if isinstance(process_info, dict) else []
+            isolated = any(isinstance(process, dict) and process.get('name') == 'codex'
+                           and isinstance(process.get('argv'), list)
+                           and '--no-daemon' in process['argv'] for process in foreground)
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            isolated = False
+        if not isolated:
+            return
+    state['lead_session_id'] = value
+
+
+def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
     if os.environ.get('HERDR_ENV') != '1':
         raise ValueError('run tmv up inside herdr')
     if settings.team != 'lead' or not settings.agents:
@@ -202,6 +237,7 @@ def up(project, settings):
     if caller:
         if not caller.get('name'):
             herdr(project, 'agent', 'rename', lead_pane, lead)
+        pin_lead_session(project, state, caller)
         state['lead_terminal'] = caller.get('terminal_id')
         state['lead_kind'] = caller.get('agent') or (caller.get('agent_session') or {}).get('agent')
         state['lead_spec'] = lead_spec
@@ -233,6 +269,7 @@ def up(project, settings):
                     raise OSError('agent not detected')
                 if name in (lead, lead_spec):
                     lead_pane = live['pane_id']
+                    pin_lead_session(project, state, live)
                     state.update(lead_pane=lead_pane, lead_terminal=live.get('terminal_id'), lead_kind=live.get('agent'))
                     save_state(project, state)
                     leads.register(project, lead_pane)
@@ -268,8 +305,11 @@ def up(project, settings):
             save_state(project, state)  # retain partial starts even if detection fails
             wait_shell(project, pane, settings.start_timeout)
             args = ['agent', 'start', name, '--kind', spec.kind, '--pane', pane, '--timeout', str(max(3001, int(settings.start_timeout * 1000)))]
+            cli_args = ['--no-daemon'] if spec.kind == 'codex' else []
             if spec.model:
-                args += ['--', '--model', spec.model]
+                cli_args += ['--model', spec.model]
+            if cli_args:
+                args += ['--', *cli_args]
             herdr(project, *args, timeout=max(3.001, settings.start_timeout) + 10)
             agents = herdr(project, 'agent', 'list')['agents']
             detected = next((a for a in agents if agent_name(a) == name and a['pane_id'] == pane), None)
@@ -277,6 +317,7 @@ def up(project, settings):
                 raise OSError('agent not detected or blocked at startup')
             if name == lead:
                 lead_pane = pane
+                pin_lead_session(project, state, detected, fresh=True)
                 state.update(lead_pane=pane, lead_terminal=detected.get('terminal_id'), lead_kind=detected.get('agent'))
                 save_state(project, state)
                 leads.register(project, pane)

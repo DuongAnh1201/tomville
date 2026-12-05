@@ -31,7 +31,8 @@ def configure(project: Path, kind: str) -> OfficeSettings:
     ville.write_ville(project, {'team': {'shape': 'lead', 'lead': 'boss'},
                                'board': {'source': 'tasks-md'}, 'agents': {'boss': {'kind': kind}},
                                'telegram': {'enabled': True, 'approvals': True, 'id': 'fixture149'}})
-    team.save_state(project, {'agents': {}, 'lead_pane': 'lead-pane'})
+    team.save_state(project, {'agents': {}, 'lead_pane': 'lead-pane', 'lead_kind': kind,
+                              'lead_session_id': 'fixture-codex-session'})
     return load_settings(project)
 
 
@@ -197,3 +198,37 @@ def test_setup_reports_feature_gaps_even_without_hook_step(project: Path) -> Non
     assert any('denial notices are off' in line for line in lines)
     assert any('dialog answers are off' in line for line in lines)
     assert not ville.codex_hooks_path().exists()
+
+
+@pytest.mark.parametrize('event', ['permission-request', 'stop'])
+@pytest.mark.parametrize('problem', ['worker-env', 'wrong-session', 'missing-session', 'missing-pin', 'bad-pin', 'claude-lead'])
+def test_codex_daemon_identity_mismatch_never_creates_a_request(
+        project: Path, monkeypatch: pytest.MonkeyPatch, event: str, problem: str) -> None:
+    configure(project, 'codex')
+    payload = copy.deepcopy(CONTRACTS[event])
+    payload['cwd'] = str(project)
+    state = team.load_state(project)
+    if problem == 'worker-env':
+        monkeypatch.setenv('HERDR_PANE_ID', 'worker-pane')
+    elif problem == 'wrong-session':
+        payload['session_id'] = 'worker-session-from-daemon'
+    elif problem == 'missing-session':
+        payload.pop('session_id')
+    elif problem == 'missing-pin':
+        state.pop('lead_session_id')
+    elif problem == 'bad-pin':
+        state['lead_session_id'] = {'value': 'fixture-codex-session'}
+    else:
+        # A Codex worker inherits a Claude lead's pane; matching IDs alone must not be enough.
+        configure(project, 'claude')
+        state = team.load_state(project)
+    team.save_state(project, state)
+    out = io.StringIO()
+
+    def no_wait(seconds: float) -> None:
+        pytest.fail('mismatched sessions must not enter the Telegram answer loop')
+
+    assert ap.hook(event, io.StringIO(json.dumps(payload)), out=out, clock=clock, sleep=no_wait) == 0
+    assert not out.getvalue() and not list((project / ap.DIRECTORY).glob('*.json'))
+    assert not messages.log_path(project).exists()
+    assert team.load_state(project) == state  # hooks cannot learn a new identity from the caller

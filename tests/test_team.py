@@ -695,3 +695,95 @@ def test_up_command_writes_agents_md_first(runtime: tuple, monkeypatch: pytest.M
     assert 'rules: written to AGENTS.md, CLAUDE.md' in capsys.readouterr().err
     assert '### Secretary' in (project / 'AGENTS.md').read_text()
     assert (project / 'CLAUDE.md').read_text() == '@AGENTS.md\n\n# Mine\n'
+
+
+# #155: replay startup only; these tests never invoke a real herdr or Codex process.
+Runtime = tuple[Path, list[tuple[list[str], dict[str, object]]], list[dict[str, object]],
+                list[dict[str, object]], list[dict[str, object]]]
+
+
+@pytest.mark.parametrize('kind,model,expected', [
+    ('codex', '', ['--', '--no-daemon']),
+    ('codex', 'a model', ['--', '--no-daemon', '--model', 'a model']),
+    ('claude', '', []),
+    ('claude', 'a model', ['--', '--model', 'a model']),
+])
+def test_codex_start_owns_its_hook_environment(runtime: Runtime, kind: str, model: str, expected: list[str]) -> None:
+    project, calls, _, _, _ = runtime
+    rows = team.up(project, settings(boss=AgentSpec('boss', kind, model=model, place='here')))
+    assert rows[0]['result'] == 'started'
+    start = next(args for args, _ in calls if args[1:3] == ['agent', 'start'])
+    assert (start[start.index('--'):] if '--' in start else []) == expected
+
+
+@pytest.mark.parametrize('mode', ['started', 'adopted', 'reused'])
+def test_up_pins_the_lead_session_without_repinning_daemon_metadata(
+        runtime: Runtime, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    project, _, agents, _, _ = runtime
+    session = recorded('herdr_named_agents.json')['result']['agents'][1]['agent_session']
+    lead = {'name': 'boss', 'agent': 'codex', 'agent_status': 'idle', 'pane_id': 'lead-pane',
+            'terminal_id': 'lead-terminal', 'agent_session': session}
+    conf = settings(boss=AgentSpec('boss', 'codex', place='here'))
+    original = team.run_command
+
+    def with_session(args: list[str], project: Path, **kwargs: object) -> str:
+        if args[1:3] == ['pane', 'process-info'] and kwargs.get('timeout') == 5:
+            process = recorded('herdr_codex_process.json')
+            process['result']['process_info']['foreground_processes'][0]['argv'].append('--no-daemon')
+            return json.dumps(process)
+        result = original(args, project, **kwargs)
+        if args[1:3] == ['agent', 'start']:
+            agents[-1]['agent_session'] = session
+        return result
+
+    monkeypatch.setattr(team, 'run_command', with_session)
+    if mode != 'started':
+        agents.append(lead)
+        if mode == 'adopted':
+            monkeypatch.setenv('HERDR_PANE_ID', 'lead-pane')
+    team.up(project, conf)
+    pinned = team.load_state(project)['lead_session_id']
+    assert pinned == session['value']
+    # Reproduce SessionStart overwriting herdr's view while the pane/terminal stays the same.
+    agents[0]['agent_session'] = dict(session, value='worker-session-from-daemon')
+    team.up(project, conf)
+    assert team.load_state(project)['lead_session_id'] == pinned
+
+
+def test_pin_changes_only_for_a_replacement_identity_or_fresh_launch(tmp_path: Path) -> None:
+    state: dict[str, object] = {'lead_pane': 'pane', 'lead_terminal': 'terminal', 'lead_session_id': 'lead-session'}
+    agent: dict[str, object] = {'pane_id': 'pane', 'terminal_id': 'terminal',
+                               'agent_session': {'kind': 'id', 'value': 'new-session'}}
+    team.pin_lead_session(tmp_path, state, agent)
+    assert state['lead_session_id'] == 'lead-session'
+    team.pin_lead_session(tmp_path, state, agent, fresh=True)
+    assert state['lead_session_id'] == 'new-session'
+    agent['terminal_id'] = 'replacement-terminal'
+    agent['agent_session'] = {'kind': 'id', 'value': 'replacement-session'}
+    team.pin_lead_session(tmp_path, state, agent)
+    assert state['lead_session_id'] == 'replacement-session'
+    agent['pane_id'] = 'replacement-pane'
+    agent['agent_session'] = {'kind': 'unavailable'}
+    team.pin_lead_session(tmp_path, state, agent)
+    assert 'lead_session_id' not in state  # never retain an old pin for a different lead
+
+
+@pytest.mark.parametrize('mode', ['daemon', 'unavailable'])
+def test_up_does_not_pin_an_unverified_existing_codex_lead(
+        runtime: Runtime, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    project, _, agents, _, _ = runtime
+    session = recorded('herdr_named_agents.json')['result']['agents'][1]['agent_session']
+    agents.append({'name': 'boss', 'agent': 'codex', 'agent_status': 'idle', 'pane_id': 'lead-pane',
+                   'terminal_id': 'lead-terminal', 'agent_session': session})
+    original = team.run_command
+
+    def process_info(args: list[str], project: Path, **kwargs: object) -> str:
+        if args[1:3] == ['pane', 'process-info'] and kwargs.get('timeout') == 5:
+            if mode == 'unavailable':
+                raise OSError('process info unavailable')
+            return (FIXTURES / 'herdr_codex_process.json').read_text()  # no --no-daemon
+        return original(args, project, **kwargs)
+
+    monkeypatch.setattr(team, 'run_command', process_info)
+    team.up(project, settings(boss=AgentSpec('boss', 'codex', place='here')))
+    assert 'lead_session_id' not in team.load_state(project)

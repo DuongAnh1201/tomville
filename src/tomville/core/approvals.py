@@ -18,7 +18,7 @@ from tomville.core import messages, team, leads
 from tomville.core.models import Message
 from tomville.core.questions import question_lines
 from tomville.core.locks import file_lock
-from tomville.core.settings import load_settings
+from tomville.core.settings import OfficeSettings, load_settings
 
 DIRECTORY = Path('.tomville/approvals')
 EVENTS = {'permission-request': 'PermissionRequest', 'permission-denied': 'PermissionDenied',
@@ -95,6 +95,20 @@ def resolve_ville(cwd, pane):
         if found is not None:
             return found
     return None
+
+
+def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, object], pane: str) -> bool:
+    """Codex hooks must match a pinned lead session; an inherited pane alone proves nothing."""
+    state = team.load_state(project)
+    spec = settings.agents.get(settings.lead)
+    kind = state.get('lead_kind') or (spec.kind if spec else None)
+    if kind != 'codex' and 'turn_id' not in payload:
+        return True  # Claude's existing pane/ville checks still apply.
+    pinned = state.get('lead_session_id')
+    session = payload.get('session_id')
+    return (kind == 'codex' and state.get('lead_pane') == pane
+            and isinstance(pinned, str) and bool(pinned)
+            and isinstance(session, str) and session == pinned)
 
 
 def active(project, settings, data, now):
@@ -178,6 +192,8 @@ def hook(kind: str, stream: TextIO | None = None, *, out: TextIO | None = None,
         if found is None:
             return 0
         project, settings = found
+        if not session_matches(project, settings, payload, pane):
+            return 0
         if kind == 'ask-user-question' and payload.get('tool_name') != 'AskUserQuestion':
             return 0
         if kind in ('permission-request', 'ask-user-question') and not settings.telegram['approvals']:
