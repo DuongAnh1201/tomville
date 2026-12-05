@@ -85,11 +85,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument('name', nargs='?', help='name of the ville')
     new.add_argument('--yes', action='store_true', help='accept the defaults, no questions')
     new.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
-    setup = commands.add_parser('setup', help='redo emoji test, labels, agent rules or the Claude hook')
+    setup = commands.add_parser('setup', help='redo emoji test, CLI questions, labels, agent rules or the Claude hook')
     common_options(setup)
     setup.add_argument('--yes', action='store_true', help='redo labels, rules and hook without asking; skip the emoji test unless --style is given')
     setup.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
-    setup.add_argument('setup_part', nargs='?', choices=('launcher',))
+    setup.add_argument('setup_part', nargs='?', choices=('launcher', 'cli'),
+                       help='launcher KIND: install a launcher; cli AGENT: redo the CLI questions for its kind')
     setup.add_argument('kind', nargs='?')
     up = commands.add_parser('up', help='start the team and office in herdr')
     common_options(up)
@@ -426,7 +427,7 @@ def new_command(args, project, *, start=True):
     return int(failed > 0)
 
 
-def setup_command(args, project, settings):
+def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
     from tomville.core import ville
 
     if args.setup_part == 'launcher':
@@ -435,15 +436,25 @@ def setup_command(args, project, settings):
             raise ValueError('usage: tmv setup launcher KIND')
         output({'result': install_launcher(args.kind, lambda question: args.yes or confirm(question))}, args)
         return 0
-    if args.kind:
+    if args.kind and args.setup_part != 'cli':
         raise ValueError('unexpected setup argument')
     if not ville.has_ville(project):
         raise ValueError('no ville in this project; run `tmv new` first')
+    if args.setup_part == 'cli':
+        if not args.kind:
+            raise ValueError('usage: tmv setup cli AGENT (or KIND)')
+        spec = settings.agents.get(args.kind)
+        kind = spec.kind if spec else args.kind
+        print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
+        return 0
     updates = {key: getattr(args, key) for key in ('style', 'theme') if hasattr(args, key)}
     if 'style' not in updates and not args.yes and confirm('Redo the emoji test?'):
         updates['style'] = ville.calibrate(prompt)
     if updates:
         print(f'Saved {ville.update_ville(project, updates)}: ' + ', '.join(f'{k} = {v}' for k, v in updates.items()))
+    for kind in ville.asked_kinds(settings):
+        if not args.yes and confirm(f'Redo the CLI questions for {kind} (start options, model flag)?'):
+            print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
     steps = [step for step in ville.STEPS if args.yes or confirm(f'Redo {step}?')]
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 

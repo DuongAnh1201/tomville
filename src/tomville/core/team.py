@@ -1,6 +1,7 @@
 """Sequential, restartable team startup and diagnostics. No UI dependencies."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 import os
 import platform
@@ -224,11 +225,12 @@ def pin_lead_session(project: Path, state: dict[str, object], agent: dict[str, o
     state['lead_session_id'] = value
 
 
-def agent_cli_args(spec: AgentSpec) -> list[str]:
-    """What `herdr agent start` passes to the CLI after `--`, from its profile."""
-    profile = clis.load(spec.kind)
+def agent_cli_args(spec: AgentSpec, user: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
+    """What `herdr agent start` passes to the CLI after `--`: its profile, with the ville's
+    `[clis.KIND]` answers over it. A kind that takes no model flag gets no model."""
+    profile = clis.profile_for(spec.kind, user)
     args = list(profile.start_args)
-    if spec.model:
+    if spec.model and profile.model_flag:
         args += [profile.model_flag, spec.model]
     return args
 
@@ -315,7 +317,7 @@ def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
             save_state(project, state)  # retain partial starts even if detection fails
             wait_shell(project, pane, settings.start_timeout)
             args = ['agent', 'start', name, '--kind', spec.kind, '--pane', pane, '--timeout', str(max(3001, int(settings.start_timeout * 1000)))]
-            cli_args = agent_cli_args(spec)
+            cli_args = agent_cli_args(spec, settings.clis)
             if cli_args:
                 args += ['--', *cli_args]
             herdr(project, *args, timeout=max(3.001, settings.start_timeout) + 10)

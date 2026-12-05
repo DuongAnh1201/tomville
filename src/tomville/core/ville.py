@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
@@ -69,6 +70,7 @@ class Answers:
     agent_specs: dict = field(default_factory=dict)  # lead shape: name -> [agents.NAME] table, in order
     secretary: str = ''  # name of the secretary in agent_specs, if any
     telegram: bool = False  # run `tmv telegram setup` after the ville is saved
+    clis: dict[str, dict[str, object]] = field(default_factory=dict)  # kind -> [clis.KIND] answers
 
     @property
     def agents(self) -> list[str]:
@@ -92,6 +94,8 @@ class Answers:
         }
         if self.agent_specs:
             data['agents'] = self.agent_specs
+        if self.clis:
+            data['clis'] = self.clis
         return data
 
 
@@ -144,11 +148,16 @@ def ask_answers(project: Path, name: str | None, ask: Ask) -> Answers:
 
 def _ask_agents(project: Path, a: Answers, ask: Ask) -> None:
     """Kind, model and place per agent, then the optional secretary (lead shape)."""
-    a.agent_specs[a.lead] = {'kind': _kind(ask, a.lead, 'claude'), 'model': _model(ask, a.lead), 'place': 'here'}
+    kind = _kind(ask, a.lead, 'claude')
+    a.agent_specs[a.lead] = {'kind': kind, 'model': _model(ask, a.lead), 'place': 'here'}
+    _cli(ask, a, kind, a.agent_specs[a.lead]['model'])
     for worker in a.workers:
+        kind = _kind(ask, worker, 'codex')
+        model = _model(ask, worker)
+        _cli(ask, a, kind, model)
         a.agent_specs[worker] = {
-            'kind': _kind(ask, worker, 'codex'),
-            'model': _model(ask, worker),
+            'kind': kind,
+            'model': model,
             'place': _choice(ask, f'Where does {worker} work (worktree = own git worktree, tab, pane)', 'worktree', PLACES),
         }
     if ask('Add a secretary to file issues and email you when work is finished? (yes/no)', 'yes').strip().lower().startswith('y'):
@@ -157,6 +166,7 @@ def _ask_agents(project: Path, a: Answers, ask: Ask) -> None:
             name += '2'
         kind = _kind(ask, name, 'claude')  # any kind, like a worker
         model = _model(ask, name, SECRETARY_MODEL if kind == 'claude' else '')
+        _cli(ask, a, kind, model)
         email = ask('Email address for the secretary', git_email(project)).strip()
         a.secretary = name
         a.agent_specs[name] = {'kind': kind, 'model': model, 'place': 'tab', 'role': 'secretary', **({'email': email} if email else {})}
@@ -172,6 +182,46 @@ def _kind(ask: Ask, agent: str, default: str) -> str:
 
 def _model(ask: Ask, agent: str, default: str = '') -> str:
     return ask(f'Model for {agent} (empty = the CLI\'s default)', default).strip()
+
+
+def _cli(ask: Ask, a: Answers, kind: str, model: str) -> None:
+    """Ask once per kind; a kind with its own built-in CLI file needs no answers."""
+    if kind not in a.clis and (answers := cli_answers(ask, kind)) is not None:
+        a.clis[kind] = answers
+    if model and kind in a.clis and not a.clis[kind]['model_flag']:
+        print(f'  {kind} takes no --model, so the model {model} is not passed to it')
+
+
+def cli_answers(ask: Ask, kind: str) -> dict[str, object] | None:
+    """The questions that make a `[clis.KIND]` profile for a kind without a built-in file (None for one with).
+
+    Only start options and the model flag: hooks come only from Tomville's built-in, checked files."""
+    if kind in clis.known_kinds():
+        return None
+    while True:
+        try:
+            args = shlex.split(ask(f'Extra start options for {kind}? (empty = none)', '').strip())
+            break
+        except ValueError:
+            print('  type the options as on a command line, with matching quotes')
+    takes = ask(f'Does {kind} take a model with --model? (yes/no)', 'no').strip().lower().startswith('y')
+    return clis.check_user(kind, {'start_args': args, 'model_flag': '--model' if takes else ''})
+
+
+def redo_cli(project: Path, kind: str, ask: Ask) -> Path:
+    """`tmv setup`: ask a kind's CLI questions again and save them as `[clis.KIND]` in ville.toml."""
+    answers = cli_answers(ask, kind)
+    if answers is None:
+        raise ValueError(f'{kind} has a built-in CLI file in Tomville; there is nothing to answer')
+    data = read_toml(ville_path(project))
+    data.setdefault('clis', {})[kind] = answers
+    return write_ville(project, data)
+
+
+def asked_kinds(settings: OfficeSettings) -> list[str]:
+    """The ville's agent kinds without a built-in CLI file: the ones the CLI questions are for."""
+    known = clis.known_kinds()
+    return sorted({spec.kind for spec in settings.agents.values()} - set(known))
 
 
 def git_email(project: Path) -> str:
