@@ -67,6 +67,7 @@ class CliProfile:
     start_args: tuple[str, ...]
     model_flag: str
     verified: bool = False             # only a checked built-in CLI file may enable answers
+    model_unconfirmed: bool = False     # the model flag is not confirmed: setup asks for it (#171)
     hooks_env: str | None = None        # env var naming the folder of the hooks file
     hooks_dir: str | None = None        # that folder when the env var is unset
     hooks_file: str | None = None       # None: Tomville installs no hooks for this CLI
@@ -96,14 +97,15 @@ def _table(name: str, text: str) -> dict[str, object]:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         raise _error(name, str(exc)) from None
-    unknown = set(data) - set(TEXT_KEYS) - set(TABLE_KEYS) - {'start_args', 'verified'}
+    unknown = set(data) - set(TEXT_KEYS) - set(TABLE_KEYS) - {'start_args', 'verified', 'model_unconfirmed'}
     if unknown:
         raise _error(name, 'unknown key ' + ', '.join(sorted(unknown)))
     for key in TEXT_KEYS:
         if key in data and (not isinstance(data[key], str) or not data[key]):
             raise _error(name, f'{key} must be non-empty text')
-    if 'verified' in data and not isinstance(data['verified'], bool):
-        raise _error(name, 'verified must be a boolean')
+    for key in ('verified', 'model_unconfirmed'):
+        if key in data and not isinstance(data[key], bool):
+            raise _error(name, f'{key} must be a boolean')
     args = data.get('start_args', [])
     if not isinstance(args, list) or not all(isinstance(a, str) and a for a in args):
         raise _error(name, 'start_args must be a list of non-empty text')
@@ -139,7 +141,7 @@ def _build(kind: str, data: dict[str, object], name: str) -> CliProfile:
     events = {hook: HookEvent(spec['event'], spec.get('matcher')) for hook, spec in data.get('events', {}).items()}
     values = {key: data[key] for key in TEXT_KEYS if key in data}
     profile = CliProfile(kind=kind, start_args=tuple(data['start_args']), events=events,
-                         verified=data.get('verified', False),
+                         verified=data.get('verified', False), model_unconfirmed=data.get('model_unconfirmed', False),
                          missing=dict(data.get('missing', {})), notes=dict(data.get('notes', {})), **values)
     if profile.owner_check not in OWNER_CHECKS:
         raise _error(name, f'owner_check must be one of {", ".join(OWNER_CHECKS)}')
