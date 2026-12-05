@@ -432,8 +432,25 @@ def install_hooks(path: Path, kinds: Sequence[str]) -> str:
     before = json.dumps(data, sort_keys=True)
     definitions = list(dict.fromkeys(
         (profile.events[hook].event, profile.events[hook].matcher, marker, command, timeout)
-        for profile in profiles for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events))
+        for profile in profiles for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events
+        and (profile.verified or hook not in clis.ANSWER_HOOKS)))
     owned = any(marker in before for _, _, marker, _, _ in definitions)
+    # Remove stale answer handlers after a profile loses verification. A verified
+    # profile sharing this file may still need the same event/command.
+    disabled = {(profile.events[hook].event, TOMVILLE_HOOKS[hook][0])
+                for profile in profiles if not profile.verified
+                for hook in clis.ANSWER_HOOKS if hook in profile.events}
+    enabled = {(event, marker) for event, _, marker, _, _ in definitions}
+    for event, marker in disabled - enabled:
+        entries = data.get('hooks', {}).get(event, [])
+        kept = []
+        for entry in entries:
+            hooks = entry.get('hooks', [])
+            clean = [hook for hook in hooks if marker not in hook.get('command', '')]
+            if clean:
+                kept.append(dict(entry, hooks=clean))
+        if entries:
+            data['hooks'][event] = kept
     for event, matcher, marker, command, timeout in definitions:
         entries = data.setdefault('hooks', {}).setdefault(event, [])
         hook = {'type': 'command', 'command': command, 'timeout': timeout}
@@ -494,12 +511,15 @@ def hook_notices(settings: OfficeSettings) -> list[str]:
         prefix = label + ': ' + ('' if profile.hooks_path() else 'no hooks; ')
         lines.extend(prefix + profile.missing.get(hook, f'{feature} unavailable')
                      for hook, feature in clis.FEATURES.items() if hook in used and hook not in profile.events)
+        if not profile.verified:
+            lines.extend(f'{label}: {clis.FEATURES[hook]} unavailable (hooks not verified; run tmv setup probe {kind})'
+                         for hook in clis.ANSWER_HOOKS if hook in used and hook in profile.events)
         lines.extend(f'{label}: {note}' for note in profile.notes.values())
     return lines
 
 
 def install_team_hooks(settings: OfficeSettings, claude_settings: Path,
-                       say: Callable[[str], None]) -> int:
+                       say: Callable[[str], None], project: Path | None = None) -> int:
     """Install every configured kind with a hooks file; a failed file does not skip the rest."""
     targets: dict[Path, tuple[Path, list[str]]] = {}
     for kind in dict.fromkeys(kind for _, kind, _ in hook_agents(settings)):
@@ -513,6 +533,9 @@ def install_team_hooks(settings: OfficeSettings, claude_settings: Path,
     failed = 0
     for target, kinds in targets.values():
         try:
+            from tomville.core import probe
+            if probe.cleanup(target, project):
+                say(f'hook: removed leftover record-only probe hooks in {target}')
             say(f'hook: {install_hooks(target, kinds)} in {target}')
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
@@ -538,7 +561,9 @@ def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], cla
                 changed = install_rules(project, settings)
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))
             elif step == 'hook':
-                failed += install_team_hooks(settings, claude_settings, say)
+                from tomville.core import probe
+                probe.cleanup_pending(project, say)
+                failed += install_team_hooks(settings, claude_settings, say, project)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
             say(f'{step}: FAILED: {exc}')

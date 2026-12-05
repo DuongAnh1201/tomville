@@ -1,0 +1,11 @@
+{
+  "provenance": "Synthetic offline probe envelopes based on codex_hook_contracts.json; no live agents or herdr calls.",
+  "expected_pane": "target-pane",
+  "agent_list": {"agents": [{"name": "probe-target", "agent": "codex", "pane_id": "target-pane"}]},
+  "recordings": {
+    "pass": {"feature": "permission-request", "pane": "target-pane", "payload": {"hook_event_name": "PermissionRequest", "session_id": "fixture-probe-session", "turn_id": "fixture-turn", "cwd": "/fixture/project", "tool_name": "Bash", "tool_input": {"command": "printf probe"}}},
+    "wrong-pane": {"feature": "permission-request", "pane": "another-pane", "payload": {"hook_event_name": "PermissionRequest", "session_id": "fixture-probe-session", "cwd": "/fixture/project", "tool_name": "Bash", "tool_input": {"command": "printf probe"}}},
+    "missing-session": {"feature": "permission-request", "pane": "target-pane", "payload": {"hook_event_name": "PermissionRequest", "cwd": "/fixture/project", "tool_name": "Bash", "tool_input": {"command": "printf probe"}}},
+    "unknown-format": {"feature": "permission-request", "pane": "target-pane", "payload": {"hook_event_name": "PermissionRequest", "session_id": "fixture-probe-session", "cwd": "/fixture/project", "tool_name": "Bash", "tool_input": {"command": "printf probe"}}}
+  }
+}

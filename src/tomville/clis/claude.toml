@@ -1,6 +1,8 @@
 # Claude Code: only what differs from default.toml.
 # Loaded by tomville.core.clis; the format is described there.
 
+verified = true                  # hook contract checked; see README and #161
+
 hooks_env = "CLAUDE_CONFIG_DIR"   # the folder holding the hooks file, when set
 hooks_dir = "~/.claude"           # otherwise this folder
 hooks_file = "settings.json"

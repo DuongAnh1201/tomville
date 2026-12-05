@@ -2,6 +2,8 @@
 # Loaded by tomville.core.clis; the format is described there.
 # Hook contract checked against codex-cli 0.171.0 (see README, #149 and #155).
 
+verified = true                  # hook contract checked; see README and #161
+
 hooks_env = "CODEX_HOME"
 hooks_dir = "~/.codex"
 hooks_file = "hooks.json"
