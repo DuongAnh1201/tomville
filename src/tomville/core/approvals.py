@@ -1,4 +1,7 @@
-"""Claude hooks and the local, one-answer Telegram request queue (no bot token)."""
+"""Claude/Codex hooks and the local, one-answer Telegram request queue (no bot token)."""
+from collections.abc import Callable
+from typing import TextIO
+
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -15,7 +18,7 @@ from tomville.core import messages, team, leads
 from tomville.core.models import Message
 from tomville.core.questions import question_lines
 from tomville.core.locks import file_lock
-from tomville.core.settings import load_settings
+from tomville.core.settings import OfficeSettings, load_settings
 
 DIRECTORY = Path('.tomville/approvals')
 EVENTS = {'permission-request': 'PermissionRequest', 'permission-denied': 'PermissionDenied',
@@ -94,27 +97,46 @@ def resolve_ville(cwd, pane):
     return None
 
 
+def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, object], pane: str) -> bool:
+    """Codex hooks must match a pinned lead session; an inherited pane alone proves nothing."""
+    state = team.load_state(project)
+    spec = settings.agents.get(settings.lead)
+    kind = state.get('lead_kind') or (spec.kind if spec else None)
+    if kind != 'codex' and 'turn_id' not in payload:
+        return True  # Claude's existing pane/ville checks still apply.
+    pinned = state.get('lead_session_id')
+    session = payload.get('session_id')
+    return (kind == 'codex' and state.get('lead_pane') == pane
+            and isinstance(pinned, str) and bool(pinned)
+            and isinstance(session, str) and session == pinned)
+
+
 def active(project, settings, data, now):
     return (data['status'] == 'pending' and now < data['deadline']
             and data['lead'] == settings.lead and eligible(project, settings, data['pane'])
             and (data['kind'] not in ('permission-request', 'ask-user-question') or settings.telegram['approvals']))
 
 
-def request_summary(kind, payload):
-    def brief(text, limit=240):
+def request_summary(kind: str, payload: dict[str, object]) -> str:
+    def brief(text: str, limit: int = 240) -> str:
         text = ' '.join(text.split())
         return text if len(text) <= limit else text[:limit - 1] + '…'
 
     if kind == 'stop':
-        lines = payload.get('last_assistant_message', '').splitlines()
+        text = payload.get('last_assistant_message')
+        lines = text.splitlines() if isinstance(text, str) else []
         return brief(lines[0] if lines else '', 480)
     inputs = payload.get('tool_input', {})
-    if kind == 'ask-user-question':
+    if kind == 'ask-user-question' and isinstance(inputs, dict):
         return brief('; '.join(q['question'] for q in inputs.get('questions', [])), 480)
-    action = inputs.get('command') or inputs.get('file_path') or inputs.get('path') or inputs.get('url') or ''
-    summary = brief(payload.get('tool_name', 'Unknown tool') + (': ' + action if action else ''))
+    # Codex tool_input is a JSON value (MCP arguments need not be an object).
+    if isinstance(inputs, dict):
+        action = inputs.get('command') or inputs.get('file_path') or inputs.get('path') or inputs.get('url') or ''
+    else:
+        action = json.dumps(inputs, ensure_ascii=False)
+    summary = brief(str(payload.get('tool_name', 'Unknown tool')) + (': ' + str(action) if action else ''))
     if kind == 'permission-denied':
-        summary += ' — ' + brief(payload.get('reason', 'Unknown reason'))
+        summary += ' — ' + brief(str(payload.get('reason', 'Unknown reason')))
     return summary
 
 
@@ -151,7 +173,8 @@ def expire(project, data, reason='no answer from Tom within 10 minutes'):
     log(project, data, reason, sender='tomville')
 
 
-def hook(kind, stream=None, *, out=None, clock=time.time, sleep=time.sleep):
+def hook(kind: str, stream: TextIO | None = None, *, out: TextIO | None = None,
+         clock: Callable[[], float] = time.time, sleep: Callable[[float], None] = time.sleep) -> int:
     """Exit silently outside the lead; after accepting a request, fail closed."""
     stream, out = stream or sys.stdin, out or sys.stdout
     accepted = False
@@ -169,6 +192,8 @@ def hook(kind, stream=None, *, out=None, clock=time.time, sleep=time.sleep):
         if found is None:
             return 0
         project, settings = found
+        if not session_matches(project, settings, payload, pane):
+            return 0
         if kind == 'ask-user-question' and payload.get('tool_name') != 'AskUserQuestion':
             return 0
         if kind in ('permission-request', 'ask-user-question') and not settings.telegram['approvals']:

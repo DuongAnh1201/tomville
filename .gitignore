@@ -12,3 +12,5 @@ dist/
 .tomville/doc-state/
 /notes/
 .tomville/watch-docs.json
+
+.tomville/doc-drafts/

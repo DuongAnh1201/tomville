@@ -1,8 +1,9 @@
 """Create and repair a ville: `tmv new` and `tmv setup`. No UI code here.
 
 A ville is `.tomville/ville.toml` in the project, plus three things set up around
-it: the GitHub board labels, the `tmv send` / `tmv task` rules in `CLAUDE.md` /
-`AGENTS.md`, and the Claude Code hook that logs direct `herdr agent prompt` calls.
+it: the GitHub board labels, the `tmv send` / `tmv task` rules in `AGENTS.md`
+(`CLAUDE.md` imports it when present), and hooks for the lead's CLI, including
+logging direct `herdr agent prompt` calls.
 Every step is safe to run again.
 """
 
@@ -12,14 +13,14 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import tomli_w
 
 from tomville.core.commands import run_command
-from tomville.core.settings import read_toml, settings_from_data
+from tomville.core.settings import AgentSpec, OfficeSettings, read_toml, settings_from_data
 from tomville.core.sprites import available_pets
 
 MIN_CHECK_SECONDS = 10  # as in ReaderSettings
@@ -140,13 +141,15 @@ def _ask_agents(project: Path, a: Answers, ask: Ask) -> None:
             'model': _model(ask, worker),
             'place': _choice(ask, f'Where does {worker} work (worktree = own git worktree, tab, pane)', 'worktree', PLACES),
         }
-    if ask('Add a secretary (Claude Haiku) to file issues and email you when work is finished? (yes/no)', 'yes').strip().lower().startswith('y'):
+    if ask('Add a secretary to file issues and email you when work is finished? (yes/no)', 'yes').strip().lower().startswith('y'):
         name = 'secretary'
         while name in a.agent_specs:
             name += '2'
+        kind = _kind(ask, name, 'claude')  # any kind, like a worker
+        model = _model(ask, name, SECRETARY_MODEL if kind == 'claude' else '')
         email = ask('Email address for the secretary', git_email(project)).strip()
         a.secretary = name
-        a.agent_specs[name] = {'kind': 'claude', 'model': SECRETARY_MODEL, 'place': 'tab', 'role': 'secretary', **({'email': email} if email else {})}
+        a.agent_specs[name] = {'kind': kind, 'model': model, 'place': 'tab', 'role': 'secretary', **({'email': email} if email else {})}
 
 
 def _kind(ask: Ask, agent: str, default: str) -> str:
@@ -157,8 +160,8 @@ def _kind(ask: Ask, agent: str, default: str) -> str:
         print('  a kind is a lowercase word such as claude or codex')
 
 
-def _model(ask: Ask, agent: str) -> str:
-    return ask(f'Model for {agent} (empty = the CLI\'s default)', '').strip()
+def _model(ask: Ask, agent: str, default: str = '') -> str:
+    return ask(f'Model for {agent} (empty = the CLI\'s default)', default).strip()
 
 
 def git_email(project: Path) -> str:
@@ -235,7 +238,7 @@ def ensure_labels(project: Path, settings) -> list[str]:
     return created
 
 
-def rules_text(settings) -> str:
+def rules_text(settings: OfficeSettings) -> str:
     lines = [
         '## Tomville',
         '',
@@ -259,40 +262,85 @@ def rules_text(settings) -> str:
             '- Messages starting with `📱 Tom (Telegram):` come from Tom\'s phone. The lead answers with `tmv reply "text"`; keep replies short.',
             '- Agents not in `[telegram] from` never use `tmv reply`.',
         ]
+    for spec in (getattr(settings, 'agents', None) or {}).values():
+        if spec.role == 'secretary':
+            lines += secretary_rules(settings, spec)
     return '\n'.join([RULES_START, *lines, RULES_END, ''])
+
+
+def secretary_rules(settings: OfficeSettings, spec: AgentSpec) -> list[str]:
+    """The secretary's job, with its configured name and email (works for any team: Claude, Codex or mixed)."""
+    name, lead, github = spec.name, settings.lead or 'the lead', settings.source == 'github'
+    tag = f'[{settings.name or "Tomville"}]'
+    lines = [
+        '',
+        '### Secretary',
+        '',
+        f'`{name}` is the secretary. Only the lead (`{lead}`) sends it work, with `tmv send {name} "…"`. '
+        f'`{name}` writes no code, reviews or merges nothing, commits nothing and prompts no other agent. It does only this:',
+        '',
+    ]
+    if github:
+        lines.append(f'- **File issues** when the lead asks: `gh issue create --title "<title>" --body-file <file> --label status:todo --label agent:<who>`. '
+                     'The body says what to do and lists what it waits on (`Waits on #N`). No `agent:` label when the lead did not say who.')
+    else:
+        lines.append('- **Add tasks** when the lead asks: a new row in `TASKS.md` with status `todo` and the agent the lead named.')
+    if spec.email:
+        facts = ('Get the facts from `gh pr view P --json title,body,files,url`, `gh pr diff P` and `gh issue view N --comments`; '
+                 'every email about a PR says what changed and lists each file with what changed in it, and copies the worker\'s summary comment in full. '
+                 if github else '')
+        lines += [
+            f'- **Email the user** at each step the lead reports, only to **{spec.email}**, never to any other address, with your own email tool (for example a Gmail connector). '
+            f'Subjects: `{tag} Review #N: <title>` (PR opened), `{tag} Merged #N: <title>`, `{tag} Blocked #N: <title>`, `{tag} Milestone <name> done`, `{tag} Doc changes: <path>`. '
+            + facts + 'Write plain text with bold and italic only, never raw Markdown (no `#`, `**`, backticks, `|` tables). '
+            'Without an email tool, do not find another way: report `BLOCKED`' + (' (Telegram still works).' if settings.telegram['enabled'] and name in settings.telegram['from'] else '.'),
+        ]
+    else:
+        lines.append(f'- **No email:** `[agents.{name}] email` is not set, so `{name}` sends no email; it reports `BLOCKED` when asked to.')
+    telegram = settings.telegram['enabled'] and name in settings.telegram['from']
+    if telegram:
+        lines.append('- **Telegram:** send the same content with `tmv reply "<b>subject</b> …"` (only `<b>` and `<i>`)'
+                     + (', then `tmv reply --diff P` for a PR.' if github else '.'))
+    lines.append('- Finish every request with one line: `DONE: …` or `BLOCKED: <what is wrong and what you need>`.')
+    if spec.email or telegram:
+        tell = 'Email the user.' if spec.email else 'Tell the user on Telegram.'
+        lines.append(f'- The lead tells `{name}` at each step, naming who did the work: `tmv send {name} "Review: #N, PR #P by <agent>. {tell}"`, '
+                     f'and the same with `Merged:`, `Blocked: #N by <agent>: <its BLOCKED line>`, `Milestone <name> done: #A, #B` '
+                     'and `Doc changes: <the Doc lines from tmv watch>`.')
+    return lines
 
 
 def imports_agents(text: str) -> bool:
     return any(line.strip() == '@AGENTS.md' for line in text.splitlines())
 
 
-def install_rules(project: Path, settings) -> list[Path]:
-    """Add (or refresh) the Tomville rules in CLAUDE.md and AGENTS.md.
+def install_rules(project: Path, settings: OfficeSettings) -> list[Path]:
+    """Make AGENTS.md hold the Tomville rules (created when missing): every agent reads it.
 
-    Edits the files that exist; with neither, creates AGENTS.md. A CLAUDE.md
-    that imports `@AGENTS.md` already gets the rules, so its block is removed.
+    A CLAUDE.md, if there is one, is kept but imports `@AGENTS.md` (Claude Code reads the
+    rules through it) and loses its own Tomville block, so the rules live in one place.
+    No CLAUDE.md is created. Returns the files it changed.
     """
     claude, agents = project / 'CLAUDE.md', project / 'AGENTS.md'
-    targets = [p for p in (claude, agents) if p.exists()] or [agents]
     pattern = re.compile(re.escape(RULES_START) + r'.*?' + re.escape(RULES_END) + r'\n?', re.DOTALL)
     changed = []
-    if claude in targets and agents in targets and imports_agents(claude.read_text(encoding='utf-8')):
-        targets.remove(claude)
+    block = rules_text(settings)
+    text = agents.read_text(encoding='utf-8') if agents.exists() else ''
+    if pattern.search(text):
+        new = pattern.sub(lambda _: block, text)
+    else:
+        new = text + ('' if not text or text.endswith('\n\n') else '\n' if text.endswith('\n') else '\n\n') + block
+    if new != text or not agents.exists():
+        agents.write_text(new, encoding='utf-8')
+        changed.append(agents)
+    if claude.exists():
         text = claude.read_text(encoding='utf-8')
         new = re.sub(r'\n*' + pattern.pattern, '\n', text, flags=re.DOTALL) if pattern.search(text) else text
+        if not imports_agents(new):
+            new = '@AGENTS.md\n' + ('\n' + new.lstrip('\n') if new.strip() else '')
         if new != text:
             claude.write_text(new, encoding='utf-8')
             changed.append(claude)
-    block = rules_text(settings)
-    for path in targets:
-        text = path.read_text(encoding='utf-8') if path.exists() else ''
-        if pattern.search(text):
-            new = pattern.sub(lambda _: block, text)
-        else:
-            new = text + ('' if not text or text.endswith('\n\n') else '\n' if text.endswith('\n') else '\n\n') + block
-        if new != text:
-            path.write_text(new, encoding='utf-8')
-            changed.append(path)
     return changed
 
 
@@ -300,17 +348,22 @@ def claude_settings_path() -> Path:
     return Path(os.environ.get('CLAUDE_CONFIG_DIR', Path.home() / '.claude')).expanduser() / 'settings.json'
 
 
-def install_hook(path: Path) -> str:
-    """Install message logging and lead Telegram hooks, preserving other hooks."""
+def install_hook(path: Path, kind: str = 'claude') -> str:
+    """Install the supported hooks for this CLI, preserving other hooks and trust settings."""
+    if kind not in ('claude', 'codex'):
+        raise ValueError(f'no hook installer for lead kind {kind}')
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict):
-        raise ValueError(f'{path} does not look like Claude Code settings')
+        raise ValueError(f'{path} does not look like {kind} hook settings')
     before = json.dumps(data, sort_keys=True)
     definitions = [('PreToolUse', 'Bash', HOOK_MARKER, HOOK_COMMAND, 10),
                    ('PreToolUse', 'AskUserQuestion', 'tmv hook ask-user-question', 'tmv hook ask-user-question', 660),
                    ('PermissionRequest', '*', 'tmv hook permission-request', 'tmv hook permission-request', 660),
                    ('PermissionDenied', '*', 'tmv hook permission-denied', 'tmv hook permission-denied', 10),
                    ('Stop', None, 'tmv hook stop', 'tmv hook stop', 10)]
+    if kind == 'codex':
+        definitions = [definition for definition in definitions if definition[0] in ('PermissionRequest', 'Stop')
+                       or definition[1] == 'Bash']
     owned = any(marker in before for _, _, marker, _, _ in definitions)
     for event, matcher, marker, command, timeout in definitions:
         entries = data.setdefault('hooks', {}).setdefault(event, [])
@@ -339,12 +392,40 @@ def install_hook(path: Path) -> str:
     return 'updated' if owned else 'added'
 
 
+def lead_kind(settings: OfficeSettings) -> str:
+    spec = settings.agents.get(settings.lead)
+    return spec.kind if spec else 'claude'  # legacy villes without agent specs used Claude hooks
+
+
+def codex_hooks_path() -> Path:
+    return Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')).expanduser() / 'hooks.json'
+
+
+def hook_notices(settings: OfficeSettings) -> list[str]:
+    """Feature gaps, also printed by up without installing or changing user configuration."""
+    kind = lead_kind(settings)
+    if kind == 'claude':
+        return []
+    if kind == 'codex':
+        return [
+            'lead codex: Telegram denial notices are off (no PermissionDenied event)',
+            'lead codex: Telegram dialog answers are off (no compatible question-response hook); final-text questions use Stop',
+            'lead codex: review and trust the Tomville hooks in Codex /hooks; enable [features] hooks = true if disabled; config and trust are unchanged',
+        ]
+    return [f'lead {kind}: no hooks; {feature} unavailable' for feature in (
+        'Telegram approval routing', 'Telegram denial notices', 'Telegram dialog answers',
+        'Telegram final-text questions / finish hook', 'direct agent-prompt logging')]
+
+
 STEPS = ('labels', 'rules', 'hook')
 
 
-def run_steps(project: Path, settings, steps, claude_settings: Path, say: Callable[[str], None] = print) -> int:
+def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], claude_settings: Path,
+              say: Callable[[str], None] = print) -> int:
     """Run setup steps, one line each; returns how many failed. A failure doesn't stop the rest."""
     failed = 0
+    for notice in hook_notices(settings):
+        say(notice)
     for step in steps:
         try:
             if step == 'labels':
@@ -354,7 +435,10 @@ def run_steps(project: Path, settings, steps, claude_settings: Path, say: Callab
                 changed = install_rules(project, settings)
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))
             elif step == 'hook':
-                say(f'hook: {install_hook(claude_settings)} in {claude_settings}')
+                kind = lead_kind(settings)
+                if kind in ('claude', 'codex'):
+                    target = codex_hooks_path() if kind == 'codex' else claude_settings
+                    say(f'hook: {install_hook(target, kind)} in {target}')
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
             say(f'{step}: FAILED: {exc}')

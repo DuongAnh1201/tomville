@@ -2,6 +2,8 @@
 
 Read these before any work, every time you start.
 
+AGENTS.md is the only rules file. CLAUDE.md just imports it; don't add rules there. Hooks are CLI settings, not rules, and live per CLI (see #149).
+
 ## The project
 
 Tomville is a retro game view of an agent team, built on top of herdr. Before you change anything, read:
@@ -74,6 +76,10 @@ Post it with `gh issue comment N --body-file <file>`:
 
 ## For the lead
 
+- You follow the same no-`main` rule as everyone: your own work goes through an issue, a branch and a PR too.
+- You merge PRs into `main` only with the steps in [When a PR is opened](#when-a-pr-is-opened) below: conflict check, review and tests, the milestone Check, the issue comment, then squash-merge.
+- Handle `Draft PATH saved by WHO` notices like a PR request: inspect with `tmv doc draft show ID`, apply with `tmv doc draft apply ID` on a branch, review/test and open an issue-linked PR; drop the draft after handling it.
+
 GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board] watch = true`, keep `tmv watch` running in the background at all times. It checks GitHub every `[board] check_seconds`, exits with one line per change, and remembers its baseline in the ignored `.tomville/watch.json`. After handling a change, restart it immediately when enabled. With watching off, there is no requirement to run it; manual `tmv watch` still works. Telegram pings are independent of this setting.
 
 - Team PR: check conflicts, review/test and merge when ready using the steps below.
@@ -81,7 +87,7 @@ GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board
 - New issue: label and assign it, or ask Tom.
 - Review requests, submitted reviews, changes requested and CI red/green: inspect the affected PR and apply the same team/outside policy.
 
-When a PR is opened:
+### When a PR is opened
 
 1. **Check for conflicts:** `gh pr view P --json mergeable,mergeStateStatus`.
    - `CONFLICTING`: ask the author to update their branch (`git fetch origin && git rebase origin/main`, fix the conflicts, `git push --force-with-lease`), then check again. Resolve it yourself only if the author is gone.
@@ -137,6 +143,7 @@ The lead knows when you finish because herdr reports your status (`done`, `block
 - Python 3.11+ (the tablet has 3.14), `uv`, Textual, pytest. Add dependencies with `uv add`.
 - Code goes in `src/tomville/`: `core/` has no UI code; `tui/` is the terminal front end.
 - Keep it simple and small. Match the style of the code around you.
+- **Type hints are required (Tom's rule).** Every new or changed Python function and method has type hints on all parameters and the return value, `-> None` included. Use modern syntax (`list[str]`, `dict[str, int]`, `Path | None`), with `from __future__ import annotations` at the top of the file when needed, and avoid `Any` unless nothing better fits. Don't rewrite untouched code just to add hints; add them to a function when you change it. Code in other languages uses that language's types the same way (for example TypeScript, never plain JS). The lead checks this before merging.
 
 ## This machine
 
@@ -236,4 +243,16 @@ This project runs as a Tomville team office. The rules for agents:
 - Lead only: with `[board] watch = true`, keep `tmv watch` running in the background. It polls every `[board] check_seconds` and exits on changes; handle them and restart it.
 - Lead only: team PR → check conflicts, review/test and merge when ready; outside/fork/unverified PR → review and report to Tom via Telegram/email, never merge without Tom’s approval; new issue → label and assign, or ask Tom.
 - Work items are GitHub issues. Use `tmv task new "title"`, `tmv task take N`, `tmv task move N review` and `tmv task list` instead of long `gh` commands.
+- Messages starting with `📱 Tom (Telegram):` come from Tom's phone. The lead answers with `tmv reply "text"`; keep replies short.
+- Agents not in `[telegram] from` never use `tmv reply`.
+
+### Secretary
+
+`secretary` is the secretary. Only the lead (`claude`) sends it work, with `tmv send secretary "…"`. `secretary` writes no code, reviews or merges nothing, commits nothing and prompts no other agent. It does only this:
+
+- **File issues** when the lead asks: `gh issue create --title "<title>" --body-file <file> --label status:todo --label agent:<who>`. The body says what to do and lists what it waits on (`Waits on #N`). No `agent:` label when the lead did not say who.
+- **Email the user** at each step the lead reports, only to **tomnguyen6766@gmail.com**, never to any other address, with your own email tool (for example a Gmail connector). Subjects: `[tomville] Review #N: <title>` (PR opened), `[tomville] Merged #N: <title>`, `[tomville] Blocked #N: <title>`, `[tomville] Milestone <name> done`, `[tomville] Doc changes: <path>`. Get the facts from `gh pr view P --json title,body,files,url`, `gh pr diff P` and `gh issue view N --comments`; every email about a PR says what changed and lists each file with what changed in it, and copies the worker's summary comment in full. Write plain text with bold and italic only, never raw Markdown (no `#`, `**`, backticks, `|` tables). Without an email tool, do not find another way: report `BLOCKED` (Telegram still works).
+- **Telegram:** send the same content with `tmv reply "<b>subject</b> …"` (only `<b>` and `<i>`), then `tmv reply --diff P` for a PR.
+- Finish every request with one line: `DONE: …` or `BLOCKED: <what is wrong and what you need>`.
+- The lead tells `secretary` at each step, naming who did the work: `tmv send secretary "Review: #N, PR #P by <agent>. Email the user."`, and the same with `Merged:`, `Blocked: #N by <agent>: <its BLOCKED line>`, `Milestone <name> done: #A, #B` and `Doc changes: <the Doc lines from tmv watch>`.
 <!-- tomville:end -->

@@ -182,6 +182,10 @@ In the office: the sender's pet carries `✉` to the target's desk with a speech
 
 
 **Codex hooks** (checked 2026-10-17, Codex CLI 0.163.0): Codex has a hook system too. It is the `hooks` feature (stable, on in `~/.codex/config.toml`), with hooks in `~/.codex/hooks.json` in the same JSON shape as Claude's. herdr's Codex integration already uses a `SessionStart` hook there. Each hook has to be trusted once (a hash in `[hooks.state]`). Not checked yet: whether Codex offers a before-tool event like Claude's `PreToolUse`, and what its payload looks like. Until then, Codex messages are logged when Codex uses `tmv send`, and otherwise the pipeline's timing guess covers them.
+**Update 2026-12-04 (#149):** checked installed Codex 0.171.0 and its versioned hook source. It supports PermissionRequest, PreToolUse (Bash) and Stop with compatible tool_input/last_assistant_message fields. Setup now installs these for a Codex lead in CODEX_HOME/hooks.json, preserving existing hooks and configuration/trust. Codex lacks PermissionDenied and a hook-compatible answer path for request_user_input dialogs; setup/up warn, while final-text questions still use Stop. Other kinds get no hooks and explicit feature-gap notices. This keeps the original hooks claim above as the historical 2026-10-17 check.
+
+**Live-check correction 2026-12-04 (#155):** the #149 check found that a shared Codex daemon reuses the first pane's environment for later sessions and can overwrite herdr's session ownership. Tomville therefore starts every Codex agent with `--no-daemon`. Up pins the lead session; existing Codex processes must show the flag before their first pin is accepted, and repeated up cannot replace that pin with later SessionStart metadata. Codex approval/Stop hooks reject a missing or mismatched pin without a phone request. Legacy daemon sessions must restart in fresh panes before adoption; changing the launch default does not restart them. The live Check remains for the lead after Tom approves.
+
 ## Look and feel
 
 - Retro game in a character grid, movement one cell at a time.
@@ -241,6 +245,16 @@ email = "tom@example.com"
 Anything else: the facts plus `herdr agent explain`. `tmv doctor` runs the same checks without starting anything.
 
 **Shutdown (updated with Tom's approval, 2026-10-18, #49).** `tmv down` / `--office` closes only the recorded office tab and keeps every agent working. `tmv down --agents` lists configured agents with their statuses and asks once `Stop them? [y/N]` (`--yes` required non-interactively), then stops workers, secretary, lead and office in that order. It includes pre-existing ville agents: their panes remain at the shell; panes owned in `.tomville/team.json` close. The caller's own pane is kept, as are worktrees and agents outside the ville. `tmv down NAME` keeps the original single-owned-agent behavior. `NAME`, `--office` and `--agents` cannot be combined.
+
+## Docs app (M21)
+
+Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing commands, flags or version tags:
+
+- `tmv doc` with no subcommand, in a terminal, opens a menu-driven Textual app: **Places** (Team notes in `notes/`, Project docs in the repo; the place and its folder are always shown), **List**, **Open**, **New** (choose where to save), **Edit**, **History** with restore, **Conflicts**, **Search**, **Move/Rename**, **Delete** (recoverable).
+- It lists only docs (`.md`), never code, and shows them formatted, not as raw Markdown. Editing uses a text area with a preview toggle.
+- The subcommands (`list`, `read`, `new`, `edit`, …) stay unchanged: agents and scripts use them. The app calls the same `core/docs.py`, so version tags, 3-way merge, conflicts, the log and the notices (watch, office, secretary, Telegram) all apply to Tom's edits.
+- Project docs follow the PR rule: the app saves Tom's edit as a draft in `.tomville/doc-drafts/`; the lead applies it on a branch and opens the PR. Nothing is written to `main`.
+- Later: open the same app from the office.
 
 ## Later updates
 

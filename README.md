@@ -117,11 +117,11 @@ The handover, step by step:
 
 Changes made through `tmv task` and `tmv send` move pets at once, because Tomville logs them locally. Changes made elsewhere (the GitHub website or app) show up on the next board check.
 
-**Team rules** (in each project's `AGENTS.md`):
+**Team rules** (in each project's `AGENTS.md`, which every agent reads; a `CLAUDE.md` imports it with `@AGENTS.md`):
 
 - Only the lead prompts other agents, with `tmv send`.
 - **Workers never use herdr**, not even to read: no `herdr` commands, no `tmv up`, `tmv down` or `tmv send`, no creating or closing panes, tabs, workspaces or worktrees. Only the lead does, after the user approves. A Check that needs real herdr goes in the PR for the lead to run.
-- An optional **secretary** (Claude Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.secretary]` table.
+- An optional **secretary** (any kind: by default Claude with Haiku) writes no code. When the lead asks, it files GitHub issues and emails the user at each step (PR opened for review, PR merged, worker blocked, milestone done), always with what changed: the changes in plain words, each file with its added and removed lines, and the worker's full summary comment. It emails only the one address in its `[agents.NAME]` table, with its own email tool (for example a Gmail connector); without one it reports `BLOCKED` (Telegram still works when on). Its job is written into the project's rules (a **Secretary** part with its own name and address), so it works with any team: Claude-only, Codex-only or mixed.
 
 ### 2. Pipeline
 
@@ -185,7 +185,7 @@ repo = ""                # owner/name; empty = the project's git remote
 - Each check is one GitHub API call for issues updated since the last check, sent with the last `ETag`; an unchanged board returns `304` and does not count against GitHub's rate limit.
 - When GitHub can't be reached, the board keeps the last cards and shows `offline since 10:42`; pets keep moving from herdr data.
 - Agents use `tmv task` instead of long `gh` commands: `tmv task new "Fix login test"`, `tmv task take 12` (adds `status:doing` and the agent's own `agent:` label), `tmv task move 12 review`, `tmv task list`. They call `gh` underneath, and the change shows on the next check.
-- `tmv setup` creates the labels in the repo and adds the board rules to `AGENTS.md` (and to `CLAUDE.md` only when it does not already import `@AGENTS.md`, so Claude never reads them twice).
+- `tmv setup` (and `tmv new`) creates the labels in the repo and writes the rules to `AGENTS.md`, creating it if missing; `tmv up` makes sure of it again before starting agents, and tells every agent to read `AGENTS.md`. A `CLAUDE.md` is kept but gets an `@AGENTS.md` import line instead of its own copy of the rules, so Claude Code reads them once; Tomville never creates a `CLAUDE.md`.
 
 For the offline source, set `[board] source = "tasks-md"` or run `tmv --board tasks-md`.
 The project file uses this table (extra columns are allowed):
@@ -205,6 +205,8 @@ it becomes unreadable. `--board PATH` selects another Markdown file.
 
 Agents and Tom share Markdown docs. **Project docs** (README, `docs/`, `AGENTS.md`, any `.md` in the repo) change through the normal branch, PR and review. **Team notes** live in `notes/` of the project's main checkout, outside branches; every worktree finds it through `git rev-parse --git-common-dir`, and notes are edited live.
 
+**The Docs app.** Run `tmv doc` with no subcommand in a terminal to browse docs without commands or version tags. Pick a place on the left: *Team notes* (`notes/`), *Project docs* (the other `[docs] roots`) or *Recently deleted*; the header always shows the place and its real folder. The list shows only `.md` docs with their title, last editor and last change; folders open and close; ⚠ marks a conflicted doc and ✎ a Project doc with an open draft. Opening a doc shows it formatted, with an outline of its sections to jump to. The list and the open doc refresh on their own when someone edits through `tmv doc` or saves a file in `notes/`; `r` refreshes by hand. **New** (`n`): a title, a place and a folder (pick one or type a new name; folders are created); the new doc opens. **Edit** (`e`): the whole doc, or, when the cursor is on a heading in the outline, just that section, in a text editor with undo (`Ctrl-T` toggles a formatted preview; install `tomville[syntax]` for Markdown colours). `Ctrl-S` saves through `tmv doc edit`'s safe path from the version you opened, so you never type a tag: other people's changes to other lines are merged in ("merged with codex1's change"); a change to the same lines opens a **clash screen** with their change and three choices: *Merge with markers* (the doc becomes conflicted), *Reload theirs* (your text stays beside it to copy from) or *Cancel*. Quitting or closing with unsaved text asks first. Saves are logged as `tom` (or the agent whose pane runs the app), so watch, the office, the secretary and Telegram see them. **Project docs** change through a PR: Edit and `Ctrl-S` work the same, but save a draft (`tmv doc draft`) instead of writing the file; the header says *Saved as a draft for the lead to open a PR*, the file stays unchanged, the lead's `tmv watch` reports it, and opening the doc again shows the draft text (editing it again updates the same draft). New docs, moves, deletes, restores and conflict fixes for Project docs happen on a branch, so the app refuses them. **History** (`h`): every change to the doc, newest first (who, when, section, what kind), following it across moves, back to its starting version; the highlighted change is shown section by section as *Before* / *After* (or *Added* / *Removed*), not as a raw diff. `r` restores the highlighted version as a new, logged version (asks first; it goes through `tmv doc revert` from the version you opened, so someone's later change to the same lines opens the clash screen). **Conflicts:** `e` on a ⚠ doc opens the resolve view: each conflict shows *ours* (the edit that clashed, and who made it) and *theirs* (what the file had) side by side; keep ours, theirs, both, or write it by hand, then `Ctrl-S` writes the result and clears the mark in one step (logged as `resolve`). It refuses while a choice is missing or a conflict marker is left. **Search** (`/`): type a word or phrase (no case) to see every matching line in the current place with its doc, section and line number; Enter goes to the results, Enter on one opens the doc scrolled to that section. **Move/Rename** (`m`, Team notes): a new file name and folder (pick one or type a new name); it goes through `tmv doc move`, so the history and any ⚠ mark follow the doc. **Delete** (`d`, Team notes): asks first and says it can be restored; the doc then appears under *Recently deleted* (who deleted it and when), where Enter restores its last version, with its history, as a new logged version. `q` quits. Without a terminal (a pipe, a script), `tmv doc` prints its usage as before; the subcommands below stay for agents and scripts. Press `?` from any Docs app screen for a shortcut legend grouped by screen; `Esc` or `?` closes it and returns to your work. The footer shows `? Keys`.
+
 `tmv doc` rules (safety):
 
 - Only `.md` files, only under the folders in `[docs] roots` (default `[".", "notes"]`: the repo and `notes/`), never outside the project, and never through a symlink that points out of it.
@@ -217,18 +219,30 @@ Safe edits (nobody silently overwrites anybody):
 - The write takes a lock (`flock` on a file in `.tomville/doc-locks/`), writes a temp file, `fsync`s and `os.replace`s it. The text of every version you read or write is kept by tag in `.tomville/doc-objects/` (also the history for the change log).
 - File unchanged since `TAG`: written. Changed by someone else (an agent, or Tom saving in any editor, which needs no lock): your edit is merged against the new content when the changes touch different lines. Same lines: refused with exit code 3 and the other change shown; read again and redo it.
 - `--merge` writes git-style markers (`<<<<<<< ours` / `=======` / `>>>>>>> theirs`) instead and marks the doc **conflicted**. Every `edit` is refused until the markers are fixed and `tmv doc resolve PATH` passes.
+- `tmv doc search TEXT [DIR]` finds literal text in titles and content, ignoring case (default `notes/`). Each hit has its path, heading path, line number and matching line; `--json` returns these as `path`, `section`, `line` and `text`.
+- `tmv doc move PATH NEW_PATH` creates missing folders and refuses an existing target. History, kept versions and conflict state follow the doc to its new path. Project docs use the caller's checkout; Team notes use the shared main checkout.
+- `tmv doc delete PATH` keeps the final version and logs the deletion. `tmv doc log PATH` still shows its history and tags; `tmv doc revert PATH TAG` restores it as a new logged change. Omit `--base` when restoring a deleted doc. The final version is kept under the normal retention policy.
+
 Change log:
 
-- Every `doc new`, `edit`, `resolve` and `revert` appends a line to `.tomville/doc-log.jsonl`: time, who, path, section, op, version before and after. *Who* is the agent whose herdr pane runs the command (as `tmv task` finds it), else `--as NAME`, else `tom`.
+- Every `doc new`, `edit`, `resolve`, `revert`, `move` and `delete` appends a line to `.tomville/doc-log.jsonl`: time, who, path, section, op, version before and after. *Who* is the agent whose herdr pane runs the command (as `tmv task` finds it), else `--as NAME`, else `tom`.
 - A save made outside tmv (Tom's editor) moves the hash with no log line. The next doc command that sees it logs it as `tom (editor)`; the first `doc read` of a doc records a starting `seen` line so later outside edits can be told apart.
 - `tmv doc list` takes last editor and last change from the log (git, then file time, for docs not in it yet).
 - Old versions live in `.tomville/doc-objects/`. The last `[docs] keep_versions` (default 50) versions of each doc are kept; versions that were read but never logged expire after a week.
 
 - Project docs (outside `notes/`) are written in your own worktree, so the PR flow still applies; only `notes/` is shared in the main checkout. `.tomville/doc-*` and `/notes/` are git-ignored.
 
+Project-doc drafts (for the lead's PR):
+
+- `tmv doc read README.md` gives the base tag. Send the edited whole text on stdin to `tmv doc draft save README.md --base TAG`; it saves a draft in the main checkout's ignored `.tomville/doc-drafts/` and leaves the file unchanged, even on `main`. Drafts edit existing Project docs; Team notes continue to use the live edit commands.
+- `tmv doc drafts` lists open drafts and their IDs. `tmv doc draft show ID` shows the diff against the saved base; `--json` also includes the saved text and base text. Saving the same doc again updates its one open draft, retaining the ID. The draft keeps its own base so it survives ordinary version pruning.
+- Each save logs a message to the lead in `.tomville/messages.jsonl`. The lead's next `tmv watch` exits with `Draft README.md saved by tom` (after its initial silent baseline). Draft saves have a separate journal and never count as changes to the live doc. Telegram sends no extra ping; the lead relays the request.
+- The lead creates a branch or uses its own branch worktree, then runs `tmv doc draft apply ID` there. It uses the existing three-way merge checks against that checkout's current doc. Overlapping changes are refused with exit code 3; `main`, detached HEAD and folders without a Git branch are refused. Existing direct doc subcommands keep their behavior.
+- The lead reviews the resulting diff and opens a PR linked to an issue. Applying leaves the draft open; run `tmv doc draft drop ID` after the request is handled. Draft commands accept `--json`; save/apply accept `--as NAME` with the usual pane attribution.
+
 The team sees doc changes:
 
-- **`tmv watch`** also exits when the doc log gets a new entry or someone saves a file in `notes/` outside tmv (new files too). It prints `Doc notes/plan.md changed by codex1 · section Rollout` (`created by`, `reverted by`, `resolved conflicts in` for the other operations). The lead handles it like a board change. Changes the watching agent made itself are skipped. The first run is a silent baseline; its state is `.tomville/watch-docs.json`.
+- **`tmv watch`** also exits when the doc log gets a new entry or someone saves a file in `notes/` outside tmv (new files too). It prints `Doc notes/plan.md changed by codex1 · section Rollout` (`created by`, `reverted by`, `resolved conflicts in`, `moved by`, `deleted by` for the other operations). The lead handles it like a board change. Changes the watching agent made itself are skipped. The first run is a silent baseline; its state is `.tomville/watch-docs.json`.
 - **Office:** the Events panel shows `codex1 edited notes/plan.md › Rollout`, and a 📄 slides from the writer's desk (or the door, for Tom) to the shelf, the review area, and disappears.
 - **Secretary:** its emails get a `Doc changes` part (see AGENTS.md, "The secretary").
 - **Telegram** (when on): `/doc read PATH [section]` sends the text, trimmed to 3000 characters; `/doc watch PATH` pings `📄 codex1 edited notes/plan.md › Rollout` when that doc changes; `/doc unwatch PATH`, `/doc watching`. It reads only what `tmv doc read` may read.
@@ -245,7 +259,7 @@ herdr shows what each agent is doing, but not who sent a prompt to whom: when th
 
 | Way | How it works | Reliability |
 | --- | --- | --- |
-| `tmv send` | Agents send work with `tmv send codex1 "Fix the login test"`. Tomville finds the sender from `HERDR_PANE_ID` (herdr sets it in every pane), calls `herdr agent prompt` itself and appends the message to the log | Exact, when agents use it. `tmv setup` adds a short rule to the project's `AGENTS.md` (and `CLAUDE.md` unless it imports `@AGENTS.md`) telling agents to use it |
+| `tmv send` | Agents send work with `tmv send codex1 "Fix the login test"`. Tomville finds the sender from `HERDR_PANE_ID` (herdr sets it in every pane), calls `herdr agent prompt` itself and appends the message to the log | Exact, when agents use it. `tmv setup` adds a short rule to the project's `AGENTS.md` (a `CLAUDE.md` imports it) telling agents to use it |
 | Claude Code hook | A `PreToolUse` hook on Bash catches any `herdr agent prompt …` Claude runs directly and logs it with the sender's pane | Exact for Claude as sender, even if it forgets `tmv send`. `tmv setup` installs it. Codex: check whether it has an equivalent hook |
 | Timing guess | Sender was `working`, then the target became `working` within a few seconds | Fallback only; shown as `? → codex1` |
 
@@ -462,7 +476,7 @@ tmv down --agents  # confirms, then stops all configured agents and the office
 | `tab` | A new tab in the project folder |
 | `pane` | A split of the current pane |
 
-Then: "Add a secretary (Claude Haiku) to file issues and email you when work is finished?" and the email address it may write to (default: `git config user.email`). The answers become `[agents.NAME]` tables:
+Then: "Add a secretary to file issues and email you when work is finished?" If yes, its **kind** and **model**, asked like a worker's (default kind `claude`; default model `claude-haiku-5-5` for a Claude secretary, empty = the CLI's default for other kinds), and the email address it may write to (default: `git config user.email`). It always works in its own tab. A missing CLI shows in `tmv up` and `tmv doctor` like any agent's, with the fix: install it or change `[agents.secretary] kind`. The answers become `[agents.NAME]` tables:
 
 ```toml
 [agents.claude]
@@ -661,13 +675,20 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
 | `doc list [DIR]` | List docs with title, last editor and last change (default `notes/`) | `--json` |
+| `doc search TEXT [DIR]` | Search titles and content, ignoring case; prints path, section, line number and matching line (default `notes/`) | `--json` |
+| `doc move PATH NEW_PATH` | Move or rename a doc and its history; refuses an existing target | `--as NAME`, `--json` |
+| `doc delete PATH` | Recoverably delete a doc; prints the tag to restore with `doc revert` | `--as NAME`, `--json` |
+| `doc drafts` | List open Project-doc drafts shared across worktrees | `--json` |
+| `doc draft save PATH` | Save edited text from stdin as a draft, leaving the Project doc unchanged; one open draft per doc | `--base TAG` (required), `--as NAME`, `--json` |
+| `doc draft show ID` / `drop ID` | Show the diff against the saved base, or remove the open draft | `--json` |
+| `doc draft apply ID` | Merge into the current branch checkout for a PR; refuses main and overlapping changes, keeps the draft open | `--as NAME`, `--json` |
 | `doc read PATH` | Print a doc and its version tag (a short content hash of the whole file) | `--section "A > B"` (that heading down to the next one of the same or higher level), `--json` |
 | `doc new PATH` | Create a doc from a small template; refuses if it exists | `--title TEXT` (required), `--json` |
-| `doc edit PATH` | Edit a doc or one section, new text on stdin. `--base TAG` is the version you read; if the file changed meanwhile, the edit is 3-way merged. Overlapping changes are refused (exit 3, shows the other change). `tmv doc new` and `edit` are the only write paths | `--section "A > B"`, `--base TAG` (required), `--replace` (default; give the section's heading line too) / `--append`, `--merge` (write conflict markers instead of refusing), `--as NAME`, `--json` |
+| `doc edit PATH` | Edit a doc or one section, new text on stdin. `--base TAG` is the version you read; if the file changed meanwhile, the edit is 3-way merged. Overlapping changes are refused (exit 3, shows the other change). | `--section "A > B"`, `--base TAG` (required), `--replace` (default; give the section's heading line too) / `--append`, `--merge` (write conflict markers instead of refusing), `--as NAME`, `--json` |
 | `doc resolve PATH` | Clear the conflicted mark once no `<<<<<<<` / `>>>>>>>` lines are left | `--json` |
 | `doc log PATH` | Who changed what: time, who, operation, section, version before → after | `-n N` (last N, default 20; 0 = all), `--json` |
 | `doc diff PATH` | Unified diff from a stored version to the file now | `--since TAG` (default: the version before the latest change), `--json` |
-| `doc revert PATH TAG` | Restore an old version as a **new** edit: same lock, merge and conflict rules as `edit`, logged | `--base TAG`, `--merge`, `--as NAME` |
+| `doc revert PATH TAG` | Restore a deleted doc, or an old version as a **new** edit: same lock, merge and conflict rules as `edit`, logged | `--base TAG`, `--merge`, `--as NAME` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
 | `down [NAME] [--office \| --agents] [--yes]` | Default/`--office`: close only the office. `NAME`: one owned agent. `--agents`: confirm, then stop all ville agents and the office; pre-existing panes and the caller stay | |
 | `setup launcher KIND` | Write a `~/.local/bin` wrapper that runs the real binary, so herdr can detect it (asks first) | |
@@ -911,7 +932,7 @@ Rules for phase 1 that keep phase 3 easy:
 | --- | --- | --- |
 | `herdr agent list` output changes in a herdr update | Pets freeze or vanish | The event reader is one small file; test after `herdr update` |
 | Emoji width differs on the tablet font | Map tiles shift | Calibration screen; ASCII style |
-| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rule in `CLAUDE.md`/`AGENTS.md`; Claude hook logs it anyway; timing guess as fallback |
+| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rules in `AGENTS.md` (`CLAUDE.md` imports it); Claude hook logs it anyway; timing guess as fallback |
 | Battery drain under PRoot | Tablet gets warm | 10 fps default; auto 2 fps when idle; 5 fps saver |
 | herdr event stream drops or changes | Pets stop updating | Fall back to polling `herdr agent list`; raise `poll_seconds` to 2–3 (`--poll 3`) |
 | Repo stays private | Others cannot install it | Phase 2, step 7: make it public |
@@ -949,7 +970,17 @@ The hooks exchange requests and answers through private, ignored `.tomville/appr
 
 Other team shapes are not supported: setup stops before token entry; a running bot replies with the unsupported-shape message and sends no notifications or questions. Telegram can be set up again after switching back to lead + workers.
 
-Coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
+For a Claude lead, coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
+
+Hook setup follows the configured lead's `[agents.NAME] kind`. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`.
+
+Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash logs direct agent prompts, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up print these gaps. Other lead kinds get explicit unavailable-feature notices and no hook installation.
+
+Tomville starts every Codex agent (lead, worker or secretary) with `--no-daemon`, before any optional `--model` argument. This keeps hooks and herdr's SessionStart hook in that agent's own pane environment. A shared Codex daemon can inherit a different pane's HERDR_PANE_ID and mix up session ownership. Existing Codex agents are not restarted automatically: restart legacy sessions in fresh panes with `--no-daemon`, then run `tmv up` before relying on Telegram routing.
+
+`tmv up` pins the lead's session ID in `.tomville/team.json`. For an existing Codex lead it first checks for `--no-daemon` in the foreground Codex process arguments. Missing process/session metadata leaves Codex hook routing off. A Codex hook must match both the lead pane and this pinned session; a missing or different session creates no phone request and leaves approval in the Codex pane. Repeated up in the same pane/terminal preserves the original pin rather than trusting a session ID that a stray SessionStart may have overwritten. A fresh launch or replacement pane can establish a new pin. The hook makes no herdr call for this check.
+
+After Codex setup, review and trust the Tomville hooks in Codex `/hooks`; enable `[features] hooks = true` if disabled and restart the session as needed. Tomville leaves `config.toml` and hook trust hashes untouched. The legacy `tmv hook claude-pre-tool-use` entry point also handles Codex's compatible Bash payload; its name does not limit it to Claude. See the [Codex hook guide](https://learn.chatgpt.com/docs/hooks) for hook discovery and trust.
 
 
 Telegram polling and approval decisions run separately from slow herdr commands, notifications and request sends. Callback taps are acknowledged first; acknowledgement errors do not discard a still-pending answer. Request locks cover only local state changes, with a one-second lock deadline; a busy request is skipped by the scan and retried later. Slow lanes have bounded waits and one in-flight worker each, so an outstanding send cannot occupy the polling/decision workers. Bot API requests use 10-second I/O timeouts (30 for the 20-second long poll, 3 for callback acknowledgement), and Telegram-to-agent prompt subprocesses have a 10-second deadline. Request reads no longer rewrite unchanged queue files.
