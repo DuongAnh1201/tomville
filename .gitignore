@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 dist/
 .tomville/messages.jsonl
+.tomville/events.jsonl
+.tomville/probe/
 .tomville/team.json
 .tomville/watch.json
 .tomville/approvals/
