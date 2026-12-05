@@ -2,8 +2,8 @@
 
 A ville is `.tomville/ville.toml` in the project, plus three things set up around
 it: the GitHub board labels, the `tmv send` / `tmv task` rules in `AGENTS.md`
-(`CLAUDE.md` imports it when present), and hooks for the lead's CLI (as its
-`tomville/clis/<kind>.toml` profile lists them), including logging direct
+(`CLAUDE.md` imports it when present), and hooks for the configured agent CLIs
+(as their `tomville/clis/<kind>.toml` profiles list them), including logging direct
 `herdr agent prompt` calls.
 Every step is safe to run again.
 """
@@ -366,23 +366,30 @@ def claude_settings_path() -> Path:
 
 
 def install_hook(path: Path, kind: str = 'claude') -> str:
-    """Install the supported hooks for this CLI, preserving other hooks and trust settings."""
-    profile = clis.load(kind)
-    if profile.hooks_path() is None:
-        raise ValueError(f'no hook installer for lead kind {kind}')
+    """Install one CLI's hooks; retained for callers selecting a single profile."""
+    return install_hooks(path, (kind,))
+
+
+def install_hooks(path: Path, kinds: Sequence[str]) -> str:
+    """Write the union of profiles sharing a file once, preserving unrelated hooks and trust."""
+    profiles = [clis.load(kind) for kind in dict.fromkeys(kinds)]
+    for profile in profiles:
+        if profile.hooks_path() is None:
+            raise ValueError(f'no hook installer for kind {profile.kind}')
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict):
-        raise ValueError(f'{path} does not look like {kind} hook settings')
+        raise ValueError(f'{path} does not look like {", ".join(kinds)} hook settings')
     before = json.dumps(data, sort_keys=True)
-    definitions = [(profile.events[hook].event, profile.events[hook].matcher, marker, command, timeout)
-                   for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events]
+    definitions = list(dict.fromkeys(
+        (profile.events[hook].event, profile.events[hook].matcher, marker, command, timeout)
+        for profile in profiles for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events))
     owned = any(marker in before for _, _, marker, _, _ in definitions)
     for event, matcher, marker, command, timeout in definitions:
         entries = data.setdefault('hooks', {}).setdefault(event, [])
         hook = {'type': 'command', 'command': command, 'timeout': timeout}
         for entry in entries:
             for existing in entry.get('hooks', []):
-                if marker in existing.get('command', ''):
+                if marker in existing.get('command', '') and (len(profiles) == 1 or entry.get('matcher') == matcher):
                     existing.clear()
                     existing.update(hook)
                     if matcher is None:
@@ -415,14 +422,52 @@ def codex_hooks_path() -> Path:
     return path
 
 
+def hook_agents(settings: OfficeSettings) -> list[tuple[str, str, bool]]:
+    """(notice prefix, kind, is lead) for configured agents; keep the legacy lead-only fallback."""
+    if not settings.agents:
+        kind = lead_kind(settings)
+        return [(f'lead {kind}', kind, True)]
+    return [(f'lead {spec.kind}' if name == settings.lead else f'{spec.role or "worker"} {name} ({spec.kind})',
+             spec.kind, name == settings.lead) for name, spec in settings.agents.items()]
+
+
 def hook_notices(settings: OfficeSettings) -> list[str]:
-    """Feature gaps, also printed by up without installing or changing user configuration."""
-    kind = lead_kind(settings)
-    profile = clis.load(kind)
-    prefix = f'lead {kind}: ' + ('' if profile.hooks_path() else 'no hooks; ')
-    lines = [prefix + profile.missing.get(hook, f'{feature} unavailable')
-             for hook, feature in clis.FEATURES.items() if hook not in profile.events]
-    return lines + [f'lead {kind}: {note}' for note in profile.notes.values()]
+    """Only report the hook features each agent uses; Telegram handling remains lead-only."""
+    lines = []
+    for label, kind, is_lead in hook_agents(settings):
+        profile = clis.load(kind)
+        used = {'prompt-log'}
+        if is_lead and settings.telegram['enabled']:
+            used.update(('permission-denied', 'stop'))
+            if settings.telegram['approvals']:
+                used.update(('permission-request', 'ask-user-question'))
+        prefix = label + ': ' + ('' if profile.hooks_path() else 'no hooks; ')
+        lines.extend(prefix + profile.missing.get(hook, f'{feature} unavailable')
+                     for hook, feature in clis.FEATURES.items() if hook in used and hook not in profile.events)
+        lines.extend(f'{label}: {note}' for note in profile.notes.values())
+    return lines
+
+
+def install_team_hooks(settings: OfficeSettings, claude_settings: Path,
+                       say: Callable[[str], None]) -> int:
+    """Install every configured kind with a hooks file; a failed file does not skip the rest."""
+    targets: dict[Path, tuple[Path, list[str]]] = {}
+    for kind in dict.fromkeys(kind for _, kind, _ in hook_agents(settings)):
+        target = hooks_path(kind)
+        if target is None:
+            continue
+        if kind == 'claude':
+            target = claude_settings  # --claude-settings overrides Claude's path even for workers.
+        _, kinds = targets.setdefault(target.resolve(), (target, []))
+        kinds.append(kind)
+    failed = 0
+    for target, kinds in targets.values():
+        try:
+            say(f'hook: {install_hooks(target, kinds)} in {target}')
+        except (OSError, ValueError, subprocess.SubprocessError) as exc:
+            failed += 1
+            say(f'hook: FAILED: {exc}')
+    return failed
 
 
 STEPS = ('labels', 'rules', 'hook')
@@ -443,12 +488,7 @@ def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], cla
                 changed = install_rules(project, settings)
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))
             elif step == 'hook':
-                kind = lead_kind(settings)
-                target = hooks_path(kind)
-                if target is not None:
-                    if kind == 'claude':
-                        target = claude_settings  # `--claude-settings FILE` names Claude's file only
-                    say(f'hook: {install_hook(target, kind)} in {target}')
+                failed += install_team_hooks(settings, claude_settings, say)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
             say(f'{step}: FAILED: {exc}')
