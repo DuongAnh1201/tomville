@@ -14,7 +14,8 @@ strictly: an unknown key, hook, answer format or owner check is an error.
 A ville can add `[clis.KIND]` to `.tomville/ville.toml`, from the `tmv new` /
 `tmv setup` answers for a kind without its own file. Only `start_args` and
 `model_flag` are allowed there (`USER_KEYS`); hooks come only from the built-in,
-checked files. `profile_for` puts those answers over the built-in profile.
+checked files. `profile_for` adds those start options after the built-in ones
+(never removing any) and uses the ville's model flag.
 """
 from __future__ import annotations
 
@@ -199,14 +200,15 @@ def check_user(kind: str, table: object) -> dict[str, object]:
 
 
 def profile_for(kind: str | None, user: Mapping[str, Mapping[str, object]] | None = None) -> CliProfile:
-    """The built-in profile, with the ville's `[clis.KIND]` answers over it (start options, model flag)."""
+    """The built-in profile with the ville's `[clis.KIND]` answers: its start options come after the
+    built-in ones and never replace them (Codex keeps `--no-daemon`, #155); its model flag is used."""
     profile = load(kind)
     answers = (user or {}).get(kind) if isinstance(kind, str) else None
     if not answers:
         return profile
     changes: dict[str, object] = {}
     if 'start_args' in answers:
-        changes['start_args'] = tuple(answers['start_args'])
+        changes['start_args'] = profile.start_args + tuple(answers['start_args'])
     if 'model_flag' in answers:
         changes['model_flag'] = answers['model_flag']
     return replace(profile, **changes)

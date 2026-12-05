@@ -104,10 +104,20 @@ def test_a_kind_without_a_model_flag_gets_no_model() -> None:
 
 
 def test_answers_go_over_the_built_in_profile_but_never_its_hooks() -> None:
-    profile = clis.profile_for('codex', {'codex': {'start_args': ['--no-daemon', '--x'], 'model_flag': '-m'}})
+    profile = clis.profile_for('codex', {'codex': {'start_args': ['--x'], 'model_flag': '-m'}})
     assert profile.start_args == ('--no-daemon', '--x') and profile.model_flag == '-m'
     assert profile.events == clis.load('codex').events and profile.owner_check == 'session'
     assert clis.profile_for('codex', {'gemini': {'start_args': ['--y']}}) == clis.load('codex')
+
+
+@pytest.mark.parametrize('ville_args, expected', [([], ['--no-daemon']), (['--x'], ['--no-daemon', '--x'])])
+def test_ville_start_args_never_remove_the_built_in_ones(tmp_path: Path, ville_args: list[str], expected: list[str]) -> None:
+    # #155: a hand-written [clis.codex] must not drop --no-daemon; the ville's options come after it.
+    path = ville.write_ville(tmp_path, {'clis': {'codex': {'start_args': ville_args}}})
+    settings = load_settings(path.parent.parent)
+    spec = AgentSpec(name='codex1', kind='codex')
+    assert team.agent_cli_args(spec, settings.clis) == expected
+    assert team.agent_cli_args(AgentSpec(name='codex1', kind='codex', model='m'), settings.clis) == [*expected, '--model', 'm']
 
 
 @pytest.mark.parametrize('key, value', [('hooks_file', 'settings.json'), ('events', {'stop': {'event': 'Stop'}}),
