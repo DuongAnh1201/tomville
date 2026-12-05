@@ -262,6 +262,7 @@ Optional, one bot per ville, lead + workers only for now. Design: `tomville-tele
 - [x] README "Phone (Telegram)" and the Commands table rows (#59)
 - [x] Install hooks for the configured Claude/Codex lead and report unsupported features (#149)
 - [x] Isolate Codex pane environments with `--no-daemon` and guard hook session ownership (#155; offline checks passed, live Check pending)
+- [x] Move Claude/Codex specifics into built-in CLI profile files `src/tomville/clis/<kind>.toml`, no behaviour change (#158; hook files and setup output byte-identical)
 
 **Check:** pair a real bot; text → the lead; `/codex1 …` → codex1; `/status` answers; another account is ignored; `tmv reply` arrives; the secretary's summary (with `--diff`) arrives; a blocked agent pings; with approvals on, ✅ approves the exact question and a changed question is refused; the office shows the 📱 walking in.
 

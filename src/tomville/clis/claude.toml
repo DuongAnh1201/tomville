@@ -1,0 +1,19 @@
+# Claude Code: what Tomville needs to know about this CLI.
+# Loaded by tomville.core.clis; the format is described there.
+
+hooks_env = "CLAUDE_CONFIG_DIR"   # the folder holding the hooks file, when set
+hooks_dir = "~/.claude"           # otherwise this folder
+hooks_file = "settings.json"
+answer_format = "claude-json"
+owner_check = "pane"              # the lead's pane is enough (HERDR_PANE_ID is the agent's own)
+start_args = []
+model_flag = "--model"
+quit_command = "/quit"
+
+# Tomville hook -> the CLI's event, and its matcher when it has one.
+[events]
+prompt-log = { event = "PreToolUse", matcher = "Bash" }
+ask-user-question = { event = "PreToolUse", matcher = "AskUserQuestion" }
+permission-request = { event = "PermissionRequest", matcher = "*" }
+permission-denied = { event = "PermissionDenied", matcher = "*" }
+stop = { event = "Stop" }
