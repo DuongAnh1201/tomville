@@ -22,10 +22,13 @@ def test_recorded_agents_and_lifecycle(tmp_path):
     agents = parse_agents(json.loads((FIXTURES / 'herdr_named_agents.json').read_text()))
     codex = next(a for a in agents if a.name == 'codex1')
     assert codex.kind == 'codex'
+    assert codex.state_change_seq == 61
     reader = EventReader(tmp_path)
     assert reader.update_agents([codex]) == [AgentAppeared(codex)]
     blocked = replace(codex, status=Status.BLOCKED)
-    assert reader.update_agents([blocked]) == [AgentStatusChanged(codex.name, codex.status, Status.BLOCKED)]
+    assert reader.update_agents([blocked]) == [AgentStatusChanged(
+        codex.name, codex.status, Status.BLOCKED, codex.state_change_seq,
+    )]
     assert reader.update_agents([blocked]) == []
     assert reader.update_agents([]) == [AgentLeft(codex.name)]
 

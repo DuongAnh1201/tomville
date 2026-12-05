@@ -25,7 +25,8 @@ MAX_MESSAGE = 500
 def _record(source: str, kind: TimelineType, message: str, *, now=None,
             severity=Severity.INFO, agent=None, task_id=None, pane_id=None,
             url=None, related_event_id=None, work_category=None,
-            work_category_inferred=True) -> TimelineEvent:
+            work_category_inferred=True, needs_user_action=False, title=None,
+            action=None, source_event_sequence=None) -> TimelineEvent:
     return TimelineEvent(
         id=uuid.uuid4().hex,
         time=now or datetime.now(timezone.utc),
@@ -40,6 +41,10 @@ def _record(source: str, kind: TimelineType, message: str, *, now=None,
         related_event_id=related_event_id,
         work_category=work_category or WorkCategory.UNKNOWN,
         work_category_inferred=work_category_inferred,
+        needs_user_action=needs_user_action,
+        title=title,
+        action=action,
+        source_event_sequence=source_event_sequence,
     )
 
 
@@ -73,7 +78,10 @@ def normalize(
                        severity=event.severity, agent=event.agent,
                        task_id=event.task_id, pane_id=event.pane_id,
                        url=event.url, related_event_id=event.related_event_id,
-                       work_category=work_category, work_category_inferred=inferred)
+                       work_category=work_category, work_category_inferred=inferred,
+                       needs_user_action=event.needs_user_action,
+                       title=event.title, action=event.action,
+                       source_event_sequence=event.source_event_sequence)
     if isinstance(event, AgentAppeared):
         agent = event.agent
         message = f'{agent.name} appeared ({agent.status})'
@@ -197,7 +205,6 @@ class AttentionRules:
     """Derive unresolved human work from normalized timeline events."""
 
     REQUIRES_HUMAN = {
-        TimelineType.BLOCKED,
         TimelineType.APPROVAL_NEEDED,
         TimelineType.LOGIN_NEEDED,
         TimelineType.MERGE_CONFLICT,
@@ -207,6 +214,7 @@ class AttentionRules:
         Severity.INFO: 0,
         Severity.NORMAL: 1,
         Severity.WARNING: 2,
+        Severity.ACTION: 3,
         Severity.URGENT: 3,
         Severity.CRITICAL: 4,
     }
@@ -226,13 +234,14 @@ class AttentionRules:
                 exact = record.related_event_id == item.id
                 same_task = bool(record.task_id and record.task_id == item.task_id)
                 same_agent = bool(record.agent and record.agent == item.agent)
-                returned = record.type is TimelineType.AGENT_APPEARED and 'left or exited' in item.reason
-                resumed = record.type is TimelineType.RESUMED and same_agent
+                returned = record.type is TimelineType.AGENT_APPEARED and item.source_type is TimelineType.AGENT_GONE
+                resumed = record.type is TimelineType.RESUMED and same_agent and item.source_type is TimelineType.BLOCKED
                 if exact or same_task or resumed or returned:
                     resolved.append(self.items.pop(key))
-        actionable = (record.type in self.REQUIRES_HUMAN or
-                      (record.type is TimelineType.TASK_MOVED and record.severity is Severity.URGENT))
+        actionable = record.needs_user_action or record.type in self.REQUIRES_HUMAN
         if actionable:
+            title = record.title or (f"{record.agent} needs attention" if record.agent else record.message)
+            action = record.action or ("Open agent" if record.pane_id or record.agent else "Review task")
             self.items[record.id] = AttentionItem(
                 id=record.id,
                 agent=record.agent,
@@ -241,7 +250,11 @@ class AttentionRules:
                 created_at=record.time,
                 pane_id=record.pane_id,
                 url=record.url,
-                severity=record.severity,
+                severity=Severity.CRITICAL if record.severity is Severity.CRITICAL else Severity.ACTION,
+                title=title,
+                action=action,
+                source_event_sequence=record.source_event_sequence,
+                source_type=record.type,
             )
         return resolved
 

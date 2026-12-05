@@ -69,7 +69,11 @@ def test_resumed_event_removes_attention_and_saves_resolution(tmp_path):
     agent = Agent("codex1", "codex", Status.BLOCKED, "w4:p1")
     rules = AttentionRules()
     store = TimelineStore(tmp_path)
-    blocked = normalize(AgentStatusChanged("codex1", Status.WORKING, Status.BLOCKED), {agent.name: agent})
+    blocked = normalize(ReportedEvent(
+        "hook", TimelineType.BLOCKED, "codex1 is blocked on a required decision",
+        Severity.ACTION, agent="codex1", pane_id=agent.pane_id,
+        needs_user_action=True, title="codex1 needs a decision", action="Open agent",
+    ), {agent.name: agent})
     resumed = normalize(AgentStatusChanged("codex1", Status.BLOCKED, Status.IDLE), {agent.name: agent})
     store.append(blocked)
     assert rules.apply(blocked) == []
@@ -92,7 +96,8 @@ def test_attention_sorts_by_severity_then_oldest_first():
     start = datetime(2026, 12, 1, tzinfo=timezone.utc)
     rules = AttentionRules()
     events = [
-        ReportedEvent("agent", TimelineType.BLOCKED, "urgent", Severity.URGENT, agent="a"),
+        ReportedEvent("agent", TimelineType.BLOCKED, "generic blocked", Severity.URGENT, agent="a"),
+        ReportedEvent("github", TimelineType.TASK_MOVED, "ordinary review", Severity.URGENT, task_id="#3"),
         ReportedEvent("github", TimelineType.MERGE_CONFLICT, "first critical", Severity.CRITICAL, task_id="#1"),
         ReportedEvent("herdr", TimelineType.AGENT_GONE, "second critical", Severity.CRITICAL, agent="b"),
     ]
@@ -100,11 +105,30 @@ def test_attention_sorts_by_severity_then_oldest_first():
         rules.apply(normalize(event, {}, now=start + timedelta(minutes=index)))
 
     assert [item.reason for item in rules.ordered()] == [
-        "first critical", "second critical", "urgent",
+        "first critical", "second critical",
     ]
 
 
-def test_attention_panel_tracks_blocked_and_resumed_events(tmp_path):
+def test_explicit_user_action_preserves_display_and_source_contract():
+    event = ReportedEvent(
+        "hook", TimelineType.STATUS_CHANGED, "GitHub token is invalid",
+        agent="codex1", task_id="T1", pane_id="w1:p1",
+        needs_user_action=True, title="codex1 needs credentials", action="Open agent",
+        source_event_sequence=11,
+    )
+    rules = AttentionRules()
+
+    rules.apply(normalize(event, {}))
+    item = rules.ordered()[0]
+
+    assert item.title == "codex1 needs credentials"
+    assert item.reason == "GitHub token is invalid"
+    assert item.action == "Open agent"
+    assert item.source_event_sequence == 11
+    assert item.severity is Severity.ACTION
+
+
+def test_attention_panel_ignores_generic_blocked_and_shows_actionable_events(tmp_path):
     from tomville.tui.app import AttentionPanel, TomvilleApp
 
     async def run():
@@ -116,9 +140,26 @@ def test_attention_panel_tracks_blocked_and_resumed_events(tmp_path):
             app.handle_event(AgentAppeared(agent))
             app.handle_event(AgentStatusChanged(agent.name, Status.WORKING, Status.BLOCKED))
             panel = app.query_one(AttentionPanel)
+            assert panel.items == []
+            app.handle_event(ReportedEvent(
+                "hook", TimelineType.STATUS_CHANGED, "Approval required for T1",
+                Severity.INFO, agent=agent.name, task_id="T1", pane_id=agent.pane_id,
+                needs_user_action=True, title="codex1 needs approval", action="Open agent",
+            ))
             assert len(panel.items) == 1
             assert panel.items[0].pane_id == agent.pane_id
+            assert panel.items[0].source_event_sequence is not None
+            panel_text = panel.query_one("#panel-content").render().plain
+            assert "codex1 needs approval" in panel_text
+            assert "T1 · Approval required for T1" in panel_text
+            assert "Enter: Open agent" in panel_text
             app.handle_event(AgentStatusChanged(agent.name, Status.BLOCKED, Status.IDLE))
+            assert len(panel.items) == 1  # Generic recovery must not clear a different actionable request.
+            action = panel.items[0]
+            app.handle_event(ReportedEvent(
+                "hook", TimelineType.RESOLVED, "Approval supplied", agent=agent.name,
+                related_event_id=action.id,
+            ))
             assert panel.items == []
             records = TimelineStore(tmp_path).read()
             assert records[-1].type is TimelineType.RESOLVED

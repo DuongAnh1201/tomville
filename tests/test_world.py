@@ -40,6 +40,22 @@ def test_work_category_routes_agents_to_matching_semantic_rooms():
     assert world.agent_colors["researcher"] == "#123ABC"
 
 
+def test_compact_aliased_library_and_lounge_do_not_overlap_agents():
+    world = make(
+        agent("claude", Status.WORKING, "claude"),
+        agent("researcher", Status.WORKING),
+        agent("idler", Status.IDLE),
+        w=50,
+        h=20,
+    )
+    world.set_agent_presentation(
+        {}, {"researcher": WorkCategory.RESEARCH},
+    )
+
+    assert world.office.zones["library"] == world.office.zones["lounge"]
+    assert world._home(world.pets["researcher"]) != world._home(world.pets["idler"])
+
+
 def run(world, seconds, dt=0.1, watch=None):
     for _ in range(round(seconds / dt)):
         world.tick(dt)

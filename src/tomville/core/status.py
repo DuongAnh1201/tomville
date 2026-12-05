@@ -9,8 +9,8 @@ from tomville.core.models import Agent, Card, Column, Status, WorkCategory
 def demo_data():
     """A presentation-rich team used by ``tmv --demo``.
 
-    Categories are deliberately explicit: demo mode must exercise the same
-    identity colour, activity, board, and office-routing paths as a real team.
+    Categories are deliberately explicit so demo mode exercises identity,
+    activity, board, and office-routing paths without connecting to a live source.
     """
     agents = [
         Agent('claude', 'claude', Status.WORKING, 'demo:1'),
@@ -21,6 +21,10 @@ def demo_data():
         Card('T1', 'Add login form', Column.DOING, 'codex1', work_category=WorkCategory.DEVELOPMENT),
         Card('T2', 'Review tests', Column.REVIEW, 'claude', work_category=WorkCategory.REVIEW),
         Card('T3', 'Write docs', Column.TODO, 'codex2', work_category=WorkCategory.RESEARCH),
+        Card('T4', 'Add retry coverage', Column.TODO, 'codex2', work_category=WorkCategory.TESTING),
+        Card('T5', 'Wire session refresh', Column.DOING, 'codex2', work_category=WorkCategory.DEVELOPMENT),
+        Card('T6', 'Check keyboard navigation', Column.REVIEW, 'claude', work_category=WorkCategory.REVIEW),
+        Card('T7', 'Draft release checklist', Column.DONE, 'claude', work_category=WorkCategory.DOCUMENTATION),
     ]
     return agents, cards
 

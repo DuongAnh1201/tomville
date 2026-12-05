@@ -425,7 +425,7 @@ def dev_command(args, project) -> int:
     seen = source_mtime(project)
     try:
         while True:
-            if process is None or process.poll() is not None:
+            if process is None:
                 process = subprocess.Popen(command, cwd=project, env=env)
             time.sleep(args.restart_seconds)
             changed = source_mtime(project)
@@ -439,6 +439,10 @@ def dev_command(args, project) -> int:
                     process.kill()
                     process.wait()
                 process = None
+            elif process.poll() is not None:
+                # A clean exit is the user's Quit action. Stop the supervisor
+                # instead of immediately reopening the preview they just quit.
+                return process.returncode or 0
     except KeyboardInterrupt:
         return 0
     finally:
