@@ -4,6 +4,7 @@ import json
 import random
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -69,8 +70,43 @@ def test_claude_hook_logs_into_the_main_repo_from_a_worktree(tmp_path, monkeypat
     payload = {'tool_name': 'Bash', 'cwd': str(worktree), 'tool_input': {'command': 'herdr agent prompt codex1 "Take #2"'}}
     assert claude_hook(io.StringIO(json.dumps(payload))) == 0
     [line] = log_path(repo).read_text().splitlines()
-    assert json.loads(line) | {'time': None} == {'time': None, 'from': 'claude', 'to': 'codex1', 'text': 'Take #2', 'via': 'hook'}
+    assert json.loads(line) | {'time': None} | {'call': None} == {'time': None, 'call': None, 'from': 'claude', 'to': 'codex1', 'text': 'Take #2', 'via': 'hook'}
     assert not log_path(worktree).exists()
+
+
+def test_claude_hook_logs_a_re_fired_call_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(messages, 'sender_name', lambda: 'codex1')
+    payload = {'session_id': 'sess', 'tool_use_id': 'call-1', 'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt livecx "fixture 160 direct prompt"'}}
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0  # PreToolUse fired again for the same call
+    [line] = log_path(tmp_path).read_text().splitlines()
+    assert json.loads(line) | {'time': None} == {'time': None, 'from': 'codex1', 'to': 'livecx', 'text': 'fixture 160 direct prompt', 'via': 'hook', 'call': 'sess:call-1:0'}
+
+
+def test_claude_hook_logs_separate_identical_prompts_twice(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(messages, 'sender_name', lambda: 'codex1')
+    for call in ('call-1', 'call-2'):
+        payload = {'session_id': 'sess', 'tool_use_id': call, 'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt livecx "same text"'}}
+        assert claude_hook(io.StringIO(json.dumps(payload))) == 0
+    assert len(log_path(tmp_path).read_text().splitlines()) == 2
+
+
+def test_claude_hook_logs_a_re_fired_call_once_without_a_call_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(messages, 'sender_name', lambda: 'codex1')
+    payload = {'session_id': 'sess', 'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt livecx "fixture 175 no id"'}}
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0  # no tool_use_id, same command, same session, moments later
+    assert len(log_path(tmp_path).read_text().splitlines()) == 1
+
+
+def test_claude_hook_logs_the_same_command_again_after_the_window_without_a_call_id(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(messages, 'sender_name', lambda: 'codex1')
+    payload = {'session_id': 'sess', 'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt livecx "same text"'}}
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0
+    path = log_path(tmp_path)
+    path.write_text(path.read_text().replace(json.loads(path.read_text())['time'], '2000-01-01T00:00:00+00:00'))  # the first prompt was long ago
+    assert claude_hook(io.StringIO(json.dumps(payload))) == 0
+    assert len(path.read_text().splitlines()) == 2
 
 
 def test_claude_hook_never_fails(tmp_path):
