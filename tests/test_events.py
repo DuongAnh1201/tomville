@@ -72,39 +72,6 @@ def test_offline_retains_cards_and_recovers(tmp_path):
     assert reader.update_board() == [CardRemoved('T1')]
 
 
-def test_board_metadata_carries_explicit_work_category(tmp_path):
-    issues = [{
-        'number': 42,
-        'title': 'Review worker changes',
-        'state': 'open',
-        'labels': [{'name': 'status:review'}, {'name': 'agent:reviewer'}, {'name': 'category:review'}],
-        'html_url': 'https://github.com/owner/repo/issues/42',
-    }]
-    [card] = cards_from_issues(issues)
-    assert card.agent == 'reviewer'
-    assert card.work_category.value == 'review'
-
-    tasks = tmp_path / 'TASKS.md'
-    tasks.write_text(
-        '| id | title | status | agent | category |\n'
-        '| -- | -- | -- | -- | -- |\n'
-        '| T1 | Run checks | doing | coder | testing |\n'
-    )
-    [task] = TasksMarkdownBoard(tasks).fetch()
-    assert task.work_category.value == 'testing'
-
-
-def test_task_markdown_without_category_stays_compatible(tmp_path):
-    tasks = tmp_path / 'TASKS.md'
-    tasks.write_text(
-        '| id | title | status | agent |\n'
-        '| -- | -- | -- | -- |\n'
-        '| T1 | Fix login | todo | codex1 |\n'
-    )
-    [task] = TasksMarkdownBoard(tasks).fetch()
-    assert task.work_category is None
-
-
 def test_settings_precedence_and_validation(tmp_path, monkeypatch):
     config = tmp_path / 'settings.toml'
     config.write_text('[board]\nsource="tasks-md"\ncheck_seconds=30\n')
@@ -257,7 +224,7 @@ def test_agents_table_in_the_ville(tmp_path):
     settings = settings_from_data({
         'team': {'shape': 'lead', 'lead': 'claude'},
         'agents': {
-            'claude': {'kind': 'claude', 'model': 'claude-opus-5-5', 'place': 'here', 'color': '#F59E0B', 'work_category': 'planning'},
+            'claude': {'kind': 'claude', 'model': 'claude-opus-5-5', 'place': 'here'},
             'codex1': {'kind': 'codex'},
             'secretary': {'kind': 'claude', 'model': 'claude-haiku-5-5', 'place': 'tab', 'role': 'secretary', 'email': 'tom@example.com'},
         },
@@ -267,8 +234,6 @@ def test_agents_table_in_the_ville(tmp_path):
     assert settings.agents['codex1'] == AgentSpec('codex1', 'codex')
     assert settings.agents['codex1'].place == 'worktree' and settings.agents['codex1'].worktree_branch == 'codex1'
     assert settings.agents['secretary'].role == 'secretary'
-    assert settings.agents['claude'].color == '#F59E0B'
-    assert settings.agents['claude'].work_category.value == 'planning'
     assert settings.start_timeout == 90
     assert settings_from_data({}).agents == {} and settings_from_data({}).start_timeout == 120
 
@@ -278,8 +243,6 @@ def test_agents_table_in_the_ville(tmp_path):
     {'codex1': {'kind': 'codex', 'place': 'moon'}},
     {'codex1': {'kind': 'codex', 'role': 'boss'}},
     {'codex1': {'kind': 'codex', 'colour': 'red'}},
-    {'codex1': {'kind': 'codex', 'color': 'orange'}},
-    {'codex1': {'kind': 'codex', 'work_category': 'management'}},
     {'codex1': 'codex'},
 ])
 def test_agents_table_rejects_bad_values(agents):
@@ -287,13 +250,3 @@ def test_agents_table_rejects_bad_values(agents):
 
     with pytest.raises((ValueError, TypeError)):
         settings_from_data({'agents': agents})
-
-
-def test_agent_configured_colors_must_be_unique():
-    from tomville.core.settings import settings_from_data
-
-    with pytest.raises(ValueError, match='must be unique'):
-        settings_from_data({'agents': {
-            'one': {'kind': 'codex', 'color': '#123456'},
-            'two': {'kind': 'claude', 'color': '#123456'},
-        }})

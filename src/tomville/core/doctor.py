@@ -1,4 +1,7 @@
 """Read-only environment checks with concrete fixes."""
+from __future__ import annotations
+from pathlib import Path
+
 import asyncio
 import json
 import os
@@ -31,12 +34,20 @@ def profile_checks(settings: OfficeSettings) -> list[dict[str, object]]:
     return checks
 
 
-def diagnose(project, settings, config=None):
+
+def category_check(settings: OfficeSettings) -> dict[str, object]:
+    from tomville.core.categories import CategoryScheme
+
+    scheme = CategoryScheme.load(settings)
+    detail = ('on (' + scheme.source + '): ' + ', '.join(scheme.names())) if settings.work_categories else 'off'
+    return dict(name='Work categories', ok=True, detail=detail, fix='', required=False)
+
+def diagnose(project: Path, settings: OfficeSettings, config: Path | None = None) -> dict[str, object]:
     checks = []
     expected = set(settings.pets) | set(settings.stages) | set(settings.agents)
     if settings.lead:
         expected.add(settings.lead)
-    def add(name, ok, detail, fix='', required=False):
+    def add(name: str, ok: bool, detail: str, fix: str = '', required: bool = False) -> None:
         checks.append(dict(name=name, ok=ok, detail=detail, fix=fix if not ok else '', required=required))
     add('Python', sys.version_info >= (3, 11), sys.version.split()[0], 'Install Python 3.11+', True)
     size = shutil.get_terminal_size()
@@ -112,5 +123,6 @@ def diagnose(project, settings, config=None):
     add('Telegram', telegram_ok, detail, 'Check the bot log; restart tmv telegram run' if 'last successful poll' in detail else 'tmv telegram setup')
     add('GitHub watch', True, f'{"enabled" if settings.watch else "off (opt-in)"}; interval {settings.check_seconds:g} seconds ([board] check_seconds; tmv watch works manually)' if settings.source == 'github' else 'not active (board is not GitHub)')
     checks += profile_checks(settings)
+    checks.append(category_check(settings))
     add('Settings', True, str(config_path(config)))
     return {'checks': checks, 'problems': sum(not c['ok'] and c['required'] for c in checks), 'warnings': sum(not c['ok'] and not c['required'] for c in checks)}

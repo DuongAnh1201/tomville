@@ -448,6 +448,32 @@ sprite = "fox"           # your own design
 
 Three built-in themes. Press `T` in the app to cycle them.
 
+## Work categories (optional)
+
+A work category describes the kind of work; it is separate from herdr's working, blocked, done, idle and unknown statuses. Categories are off by default. Set the top-level `work_categories = true` in the ville or user config, use `TOMVILLE_WORK_CATEGORIES=true`, or run `tmv config set work_categories true`. The environment overrides the ville/user switch. With it off, timeline lines and office behavior are unchanged, even when tasks have category metadata. With it on, the timeline stores `work_category` and `work_category_inferred`; existing readers ignore those extra fields. Categories are not yet displayed in the office or board.
+
+The lead scheme, shipped in `tomville/categories/lead.toml`, contains planning, development, research, review, testing, documentation, deployment and coordination in that order. A pipeline uses its `[team] stages` as its categories. The `unknown` fallback is built in; `unknown`, `idle` and `blocked` cannot be defined as categories.
+
+```toml
+work_categories = true  # top-level, before any table
+
+[categories.design]
+label = "Design"
+words = ["figma", "mockup"]
+# labels defaults to ["design"]
+
+[categories.review]
+words = ["review", "qa"]  # replace only this key; keep the built-in label/labels
+
+[agents.ana]
+kind = "codex"
+work_category = "design"
+```
+
+Each category accepts only `label` (display text), `words` (whole-word, case-insensitive guesses) and `labels` (task metadata values); words/labels are arrays of non-empty strings. Ville entries add categories or replace the specified keys of built-ins. Names use lowercase letters, digits and hyphens and start with a letter. Settings and agent defaults are validated even while the switch is off; errors list the active choices.
+
+GitHub tasks use `category:VALUE` labels; TASKS.md may add a `category` column. An event takes its task's category first, then its agent's `work_category`, then a guess from the event's content in scheme order, then unknown. Unrecognized task labels produce unknown. Guesses and unknown are marked inferred. Agent names are never hints. This metadata lives in adapters and board side tables; shared Card/TimelineEvent types and normal normalization stay unchanged. `tmv doctor` shows `Work categories: off` or the active scheme and category names.
+
 ## Start your team
 
 You answer a few questions once; Tomville builds the team in herdr. Nobody types `herdr` commands. Lead + workers shape only for now.
@@ -481,8 +507,6 @@ place = "here"
 [agents.codex1]
 kind = "codex"
 place = "worktree"
-color = "#2997FF"
-work_category = "development"
 
 [agents.secretary]
 kind = "claude"

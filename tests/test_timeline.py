@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 from tomville.core.models import (
     Agent, AgentAppeared, AgentStatusChanged, ReportedEvent, Severity, Status,
-    TimelineType, WorkCategory,
+    TimelineType,
 )
 from tomville.core.timeline import (
     AttentionRules, TimelineStore, normalize, resolution_record,
@@ -23,46 +23,6 @@ def test_blocked_event_round_trips_in_the_append_only_store(tmp_path):
     assert saved.type is TimelineType.BLOCKED
     assert saved.severity is Severity.URGENT
     assert saved.pane_id == "w4:p1"
-    assert saved.work_category is WorkCategory.BLOCKED
-    assert saved.work_category_inferred
-
-
-def test_timeline_reads_legacy_records_without_category_fields(tmp_path):
-    path = tmp_path / '.tomville' / 'events.jsonl'
-    path.parent.mkdir()
-    path.write_text(
-        '{"id":"legacy","time":"2026-12-01T00:00:00+00:00",'
-        '"source":"herdr","type":"status_changed","message":"coder became working",'
-        '"severity":"info","agent":"coder","task_id":null,"pane_id":null,'
-        '"url":null,"related_event_id":null}\n'
-    )
-    [record] = TimelineStore(tmp_path).read()
-    assert record.work_category is WorkCategory.UNKNOWN
-    assert record.work_category_inferred
-
-
-def test_timeline_category_is_explicit_or_inferred_and_persisted(tmp_path):
-    explicit = ReportedEvent(
-        "agent", TimelineType.MESSAGE_SENT, "coder assigned review", agent="coder",
-        work_category=WorkCategory.TESTING,
-    )
-    [configured_agent] = [Agent("planner", "codex", Status.WORKING, "p1")]
-    configured = normalize(
-        AgentAppeared(configured_agent), {},
-        agent_categories={"planner": WorkCategory.PLANNING},
-    )
-    explicit_record = normalize(explicit, {})
-    message_record = normalize(
-        ReportedEvent("telegram", TimelineType.MESSAGE_SENT, "tom → lead: assign issue"), {},
-    )
-    store = TimelineStore(tmp_path)
-    for record in (explicit_record, configured, message_record):
-        store.append(record)
-
-    records = store.read()
-    assert (records[0].work_category, records[0].work_category_inferred) == (WorkCategory.TESTING, False)
-    assert (records[1].work_category, records[1].work_category_inferred) == (WorkCategory.PLANNING, False)
-    assert (records[2].work_category, records[2].work_category_inferred) == (WorkCategory.COORDINATION, True)
 
 
 def test_resumed_event_removes_attention_and_saves_resolution(tmp_path):

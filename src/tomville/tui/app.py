@@ -11,9 +11,10 @@ from datetime import datetime
 from rich.text import Text
 
 from tomville.core import docs
+from tomville.core.categories import CategoryScheme, CategorizedEvent, CategorizedTimeline, categorize
 from tomville.core.events import EventReader
 from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event
-from tomville.core.settings import load_settings
+from tomville.core.settings import ReaderSettings, load_settings
 from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
 
 from textual.app import App, ComposeResult
@@ -146,7 +147,7 @@ class TomvilleApp(App):
         self,
         project: Path | None = None,
         ville: str = "Tomville",
-        settings=None,
+        settings: ReaderSettings | None = None,
         live: bool = True,
         lead: str | None = None,
         fps: int | None = None,
@@ -160,6 +161,8 @@ class TomvilleApp(App):
         self.reader = EventReader(self.project, self.settings)
         self.reader.snapshot = self.load_snapshot
         self.timeline = TimelineStore(self.project)
+        self.category_scheme = CategoryScheme.load(self.settings) if getattr(self.settings, 'work_categories', False) else None
+        self.categorized_timeline = CategorizedTimeline(self.timeline) if getattr(self.settings, 'work_categories', False) else None
         self.attention_rules = AttentionRules()
         self.live = live
         self.world = make_world(self.settings, lead)
@@ -332,25 +335,26 @@ class TomvilleApp(App):
             message = event.message
         else:
             return
-        agent_categories = {
-            name: spec.work_category
-            for name, spec in getattr(self.reader.settings, "agents", {}).items()
-            if spec.work_category is not None
-        }
-        record = normalize(
-            event,
-            self.reader.agents,
-            getattr(self.reader.settings, "source", "github"),
-            agent_categories=agent_categories,
-        )
-        self.timeline.append(record)
+        record = normalize(event, self.reader.agents, getattr(self.reader.settings, "source", "github"))
+        categorized = None
+        if self.categorized_timeline is not None:
+            categorized = categorize(record, event, self.category_scheme,
+                                     getattr(self.reader.board, 'categories', {}),
+                                     {name: spec.work_category for name, spec in self.reader.settings.agents.items()
+                                      if spec.work_category is not None})
+            self.categorized_timeline.append(categorized)
+        else:
+            self.timeline.append(record)
         resolved = self.attention_rules.apply(record)
         timeline = self.query_one(TimelinePanel)
         timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
         if resolved and record.type.value != "resolved":
             for item in resolved:
                 resolution = resolution_record(item, record)
-                self.timeline.append(resolution)
+                if categorized is not None:
+                    self.categorized_timeline.append(CategorizedEvent(resolution, categorized.category, categorized.inferred))
+                else:
+                    self.timeline.append(resolution)
                 self.attention_rules.apply(resolution)
                 timeline.write(Text(f"{resolution.time.astimezone():%H:%M:%S} {resolution.message}"))
         self.world.apply(event)
