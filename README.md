@@ -454,11 +454,13 @@ theme = "night"          # night | game-boy | green-screen
 
 [pets.claude]
 sprite = "cat"
-color  = "#f5a97f"       # the agent's colour: ASCII pet, name, board cards, events
+color  = "#f5a97f"       # the agent's colour: its name and its office board cards
 
 [pets.codex1]
 sprite = "fox"           # your own design
 ```
+
+**Agent colours.** Each agent has its own colour, used for its name over its pet, its name in the sidebar's Team panel and its cards on the office board. `[pets.NAME] color` sets it, as `#RRGGBB` in any case (in `settings.toml` or the ville's `ville.toml`, or `tmv config set pets.codex1.color '#2997ff'`). Two agents can't share a colour: the settings are refused with a message naming both keys. Agents without one get the next free colour of a fixed palette (amber, blue, purple, green, pink, cyan, yellow, teal), in name order, so an agent keeps its colour when the team order changes; past eight agents, more colours are generated. The pet itself keeps its **status** colour (green working, red blocked, …), and a blocked agent's name is red too: status wins. The `green-screen` theme keeps the terminal's own colours: names stay plain and board cards use the terminal's cyan, magenta, yellow, … in name order; `[pets.NAME] color` isn't used there.
 
 Three built-in themes. Press `T` in the app to cycle them.
 

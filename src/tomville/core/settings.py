@@ -147,6 +147,14 @@ class OfficeSettings(ReaderSettings):
             raise ValueError('demo and still must be booleans')
         if not isinstance(self.pets, dict) or any(not isinstance(v, dict) or not isinstance(v.get('sprite', ''), str) for v in self.pets.values()):
             raise ValueError('pets must contain tables with sprite names')
+        from tomville.core.colors import check_pet_colors
+        check_pet_colors(self.pets)
+
+    @property
+    def pet_colors(self) -> dict[str, str]:
+        """Each `[pets.NAME] color`, upper case (the settings keep the text as written)."""
+        from tomville.core.colors import check_pet_colors
+        return check_pet_colors(self.pets)
 
         from tomville.core.categories import CategoryScheme
         if not isinstance(self.work_categories, bool):

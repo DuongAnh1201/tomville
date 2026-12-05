@@ -313,7 +313,7 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 The UI2 work (#115, #116, #120), reworked by Tom on 2026-12-05 from #117. Everything in M20 is an **option** beside today's office: nothing changes unless it is turned on. Agent statuses stay herdr's five; a work category is the kind of work, and it belongs to the team. Categories are data: a built-in scheme per team shape, plus `[categories.NAME]` in the ville. An adapter connects them to today's types; `core/models.py` is unchanged. Decisions: [idea.md](idea.md#agent-colours-and-work-categories-m20).
 
 - [x] Work categories as data: built-in schemes per team shape (pipeline stages are categories), `[categories.NAME]` and `[agents.NAME] work_category`, the adapter (`core/categories.py`), `work_categories` switch off by default, `tmv doctor` line (#181, codex1)
-- [ ] Agent colours from `[pets.NAME] color`, palette fallback by name, on name labels and office board cards; pets keep their status colours (#182, claude2)
+- [x] Agent colours from `[pets.NAME] color`, palette fallback by name, on name labels and office board cards; pets keep their status colours (#182, claude2)
 - [ ] Later, each as an option and each needing Tom's go: categories shown in the office, sidebar and board (#120); office rooms built from the category scheme (#115); the workspace menu (from #125)
 
 **Check:** with `work_categories` off, Tomville behaves and logs exactly as before (`events.jsonl` unchanged). With it on, a ville with `[categories.design]` and an agent with `work_category = "design"` logs design work in the timeline, and a pipeline ville's stages are its categories. Names and board cards use each agent's colour, stable across restarts and team order; a blocked pet still shows red.

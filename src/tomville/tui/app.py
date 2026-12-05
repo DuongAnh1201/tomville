@@ -111,6 +111,12 @@ class AttentionPanel(Static):
 TimelinePanel = EventsPanel
 
 
+def roster(settings: object) -> set[str]:
+    """The ville's agents: pets, stages and [agents], so colours by name stay put when one is away."""
+    return set(getattr(settings, 'pets', None) or {}) | set(getattr(settings, 'stages', None) or ()) | set(
+        getattr(settings, 'agents', None) or {})
+
+
 def make_world(settings, lead: str | None = None) -> World:
     """The world for the configured team shape. A pipeline has no boss unless one is set."""
     from tomville.core.shapes import PipelineShape
@@ -175,7 +181,9 @@ class TomvilleApp(App):
     def compose(self) -> ComposeResult:
         yield Header()
         with Container(id="main"):
-            yield OfficeView(self.world, self.sprites)
+            yield OfficeView(self.world, self.sprites, pet_colors=getattr(self.settings, 'pet_colors', {}),
+                             roster=roster(self.settings),
+                             terminal_colors=getattr(self.settings, 'theme', 'night') == 'green-screen')
             with Vertical(id="sidebar"):
                 yield AttentionPanel()
                 yield TeamPanel()
@@ -369,7 +377,10 @@ class TomvilleApp(App):
         self.query_one(AttentionPanel).set_items(items)
 
     def _show_state(self) -> None:
-        self.query_one(TeamPanel).update(Text("\n".join(f"{a.name}  {a.kind}  {a.status}" for a in self.reader.agents.values()) or "No agents yet"))
+        office = self.query_one(OfficeView)
+        team = Text("\n").join(Text.assemble((a.name, office.name_style(a.name) or ""), f"  {a.kind}  {a.status}")
+                               for a in self.reader.agents.values())
+        self.query_one(TeamPanel).update(team or "No agents yet")
         board = self.query_one(BoardPanel)
         board.border_title = f"Board · {self.reader.settings.check_seconds:g} s"
         text = "\n".join(f"{c.id} {c.column} {c.title}" + (f" ({c.agent})" if c.agent else "") for c in sorted(self.reader.cards.values(), key=lambda c: list(Column).index(c.column))) or "No cards yet"
