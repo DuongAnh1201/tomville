@@ -356,8 +356,7 @@ def install_rules(project: Path, settings: OfficeSettings) -> list[Path]:
 
 def hooks_path(kind: str) -> Path | None:
     """The hooks file Tomville writes for this kind, or None when it writes none."""
-    profile = clis.load(kind)
-    return profile.hooks_path() if profile else None
+    return clis.load(kind).hooks_path()
 
 
 def claude_settings_path() -> Path:
@@ -369,7 +368,7 @@ def claude_settings_path() -> Path:
 def install_hook(path: Path, kind: str = 'claude') -> str:
     """Install the supported hooks for this CLI, preserving other hooks and trust settings."""
     profile = clis.load(kind)
-    if profile is None or profile.hooks_path() is None:
+    if profile.hooks_path() is None:
         raise ValueError(f'no hook installer for lead kind {kind}')
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict):
@@ -420,9 +419,8 @@ def hook_notices(settings: OfficeSettings) -> list[str]:
     """Feature gaps, also printed by up without installing or changing user configuration."""
     kind = lead_kind(settings)
     profile = clis.load(kind)
-    if profile is None or profile.hooks_path() is None:
-        return [f'lead {kind}: no hooks; {feature} unavailable' for feature in clis.FEATURES.values()]
-    lines = [f'lead {kind}: ' + profile.missing.get(hook, f'{feature} unavailable')
+    prefix = f'lead {kind}: ' + ('' if profile.hooks_path() else 'no hooks; ')
+    lines = [prefix + profile.missing.get(hook, f'{feature} unavailable')
              for hook, feature in clis.FEATURES.items() if hook not in profile.events]
     return lines + [f'lead {kind}: {note}' for note in profile.notes.values()]
 

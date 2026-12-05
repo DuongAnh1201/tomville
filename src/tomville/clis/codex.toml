@@ -1,4 +1,4 @@
-# Codex CLI: what Tomville needs to know about this CLI.
+# Codex CLI: only what differs from default.toml.
 # Loaded by tomville.core.clis; the format is described there.
 # Hook contract checked against codex-cli 0.171.0 (see README, #149 and #155).
 
@@ -9,7 +9,6 @@ answer_format = "claude-json"     # Codex reads the same PermissionRequest decis
 owner_check = "session"           # a shared daemon can hand hooks another pane's env (#155)
 session_marker = "turn_id"        # a payload key only Codex sends
 start_args = ["--no-daemon"]      # keep hooks and herdr's SessionStart in the agent's own pane
-model_flag = "--model"
 quit_command = "/quit"
 process_name = "codex"            # the process herdr shows for this CLI
 isolation_flag = "--no-daemon"    # a manually started lead must show it before its session is pinned

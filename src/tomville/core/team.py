@@ -206,8 +206,8 @@ def pin_lead_session(project: Path, state: dict[str, object], agent: dict[str, o
     if not isinstance(value, str) or not value:
         return
     kind = agent.get('agent') or (session.get('agent') if isinstance(session, dict) else None)
-    profile = clis.load(kind) if isinstance(kind, str) else None
-    if profile and profile.isolation_flag and not fresh:
+    profile = clis.load(kind if isinstance(kind, str) else None)
+    if profile.isolation_flag and not fresh:
         # Never establish the first pin from a legacy shared-daemon session. A
         # manually started lead must also demonstrate the isolated CLI flag.
         try:
@@ -227,10 +227,9 @@ def pin_lead_session(project: Path, state: dict[str, object], agent: dict[str, o
 def agent_cli_args(spec: AgentSpec) -> list[str]:
     """What `herdr agent start` passes to the CLI after `--`, from its profile."""
     profile = clis.load(spec.kind)
-    args = list(profile.start_args) if profile else []
-    model_flag = profile.model_flag if profile else '--model'
-    if spec.model and model_flag:
-        args += [model_flag, spec.model]
+    args = list(profile.start_args)
+    if spec.model:
+        args += [profile.model_flag, spec.model]
     return args
 
 
@@ -435,8 +434,8 @@ def down(project, name=None, *, settings=None, agents=False, confirm=None):
                         raise OSError('pane agent identity is unavailable; kept for inspection')
                     if agent:
                         kind = agent.get('agent') or record.get('kind')
-                        profile = clis.load(kind) if isinstance(kind, str) else None
-                        if profile and profile.quit_command:
+                        profile = clis.load(kind if isinstance(kind, str) else None)
+                        if profile.quit_command:
                             herdr(project, 'agent', 'prompt', pane, profile.quit_command)
                         else:
                             herdr(project, 'agent', 'send-keys', pane, 'ctrl+c')

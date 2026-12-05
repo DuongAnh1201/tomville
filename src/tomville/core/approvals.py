@@ -103,8 +103,7 @@ def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, 
     state = team.load_state(project)
     spec = settings.agents.get(settings.lead)
     kind = state.get('lead_kind') or (spec.kind if spec else None)
-    profile = clis.load(kind) if isinstance(kind, str) else None
-    by_session = profile is not None and profile.owner_check == 'session'
+    by_session = clis.load(kind if isinstance(kind, str) else None).owner_check == 'session'
     if not by_session and not clis.session_payload(payload):
         return True  # pane-checked leads (Claude): the existing pane/ville checks still apply.
     pinned = state.get('lead_session_id')

@@ -1,0 +1,9 @@
+# Shared by every agent kind, and the whole profile of a kind without its own file.
+# Loaded by tomville.core.clis. Only safe values may live here: model_flag,
+# owner_check and start_args (all three required). Hooks, quit commands and
+# anything else typed into a pane must be stated in each CLI's own file, so no
+# CLI inherits them unchecked; the loader refuses them here.
+
+model_flag = "--model"   # how the model is passed; a wrong flag only stops the start (tmv doctor shows it)
+owner_check = "pane"     # a hook proves it is the lead by its pane
+start_args = []          # no extra start options

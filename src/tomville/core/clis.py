@@ -1,8 +1,14 @@
 """CLI profiles: what Tomville needs to know about each agent CLI. No UI code.
 
-One built-in file per kind, `tomville/clis/<kind>.toml`, shipped with Tomville.
-Code asks the profile instead of comparing kind names; a kind without a file has
-no profile, so it gets no hooks and the defaults below. Files are checked
+Built-in files in `tomville/clis/`, shipped with Tomville:
+
+- `default.toml`: the values every kind shares, and the whole profile of a kind
+  without its own file. It may hold only safe values (`SAFE_DEFAULTS`): nothing
+  that installs hooks, types into a pane or decides who the lead is beyond the
+  pane check, so no CLI can inherit something risky by accident.
+- `<kind>.toml`: only what differs for that CLI; its keys replace the default's.
+
+Code asks the profile instead of comparing kind names. Files are checked
 strictly: an unknown key, hook, answer format or owner check is an error.
 """
 from __future__ import annotations
@@ -28,6 +34,9 @@ FEATURES = {
 ANSWER_FORMATS = ('claude-json',)
 # How a hook proves it runs for the lead: its pane alone, or its pane and the pinned session.
 OWNER_CHECKS = ('pane', 'session')
+DEFAULT = 'default'
+# The only keys default.toml may (and must) set: harmless if a CLI inherits them.
+SAFE_DEFAULTS = ('model_flag', 'owner_check', 'start_args')
 KIND = re.compile(r'[a-z][a-z0-9-]*')
 TEXT_KEYS = ('hooks_env', 'hooks_dir', 'hooks_file', 'answer_format', 'owner_check', 'session_marker',
              'model_flag', 'quit_command', 'process_name', 'isolation_flag')
@@ -44,14 +53,14 @@ class HookEvent:
 @dataclass(frozen=True)
 class CliProfile:
     kind: str
+    owner_check: str                    # from default.toml unless the CLI's file says otherwise
+    start_args: tuple[str, ...]
+    model_flag: str
     hooks_env: str | None = None        # env var naming the folder of the hooks file
     hooks_dir: str | None = None        # that folder when the env var is unset
     hooks_file: str | None = None       # None: Tomville installs no hooks for this CLI
     answer_format: str | None = None
-    owner_check: str = 'pane'
     session_marker: str | None = None   # a payload key only this CLI's hooks send
-    start_args: tuple[str, ...] = ()
-    model_flag: str | None = '--model'
     quit_command: str | None = None     # typed into the pane to stop it; None: ctrl+c
     process_name: str | None = None
     isolation_flag: str | None = None   # must be in the process argv before a manual lead is pinned
@@ -66,54 +75,68 @@ class CliProfile:
         return Path(folder).expanduser() / self.hooks_file
 
 
-def parse(kind: str, text: str) -> CliProfile:
-    """Build a profile from a file's text; ValueError says what is wrong."""
-    def fail(problem: str) -> ValueError:
-        return ValueError(f'clis/{kind}.toml: {problem}')
+def _error(name: str, problem: str) -> ValueError:
+    return ValueError(f'clis/{name}.toml: {problem}')
 
+
+def _table(name: str, text: str) -> dict[str, object]:
+    """Read one file and check each key's type; combinations are checked in _build."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
-        raise fail(str(exc)) from None
+        raise _error(name, str(exc)) from None
     unknown = set(data) - set(TEXT_KEYS) - set(TABLE_KEYS) - {'start_args'}
     if unknown:
-        raise fail('unknown key ' + ', '.join(sorted(unknown)))
-    values: dict[str, object] = {}
+        raise _error(name, 'unknown key ' + ', '.join(sorted(unknown)))
     for key in TEXT_KEYS:
-        if key in data:
-            if not isinstance(data[key], str) or not data[key]:
-                raise fail(f'{key} must be non-empty text')
-            values[key] = data[key]
+        if key in data and (not isinstance(data[key], str) or not data[key]):
+            raise _error(name, f'{key} must be non-empty text')
     args = data.get('start_args', [])
     if not isinstance(args, list) or not all(isinstance(a, str) and a for a in args):
-        raise fail('start_args must be a list of non-empty text')
+        raise _error(name, 'start_args must be a list of non-empty text')
     for key in TABLE_KEYS:
         table = data.get(key, {})
         if not isinstance(table, dict):
-            raise fail(f'[{key}] must be a table')
+            raise _error(name, f'[{key}] must be a table')
         if key != 'notes' and set(table) - set(FEATURES):
-            raise fail(f'[{key}] has unknown hook ' + ', '.join(sorted(set(table) - set(FEATURES))))
+            raise _error(name, f'[{key}] has unknown hook ' + ', '.join(sorted(set(table) - set(FEATURES))))
         if key != 'events' and not all(isinstance(v, str) and v for v in table.values()):
-            raise fail(f'[{key}] values must be non-empty text')
-    events: dict[str, HookEvent] = {}
+            raise _error(name, f'[{key}] values must be non-empty text')
     for hook, spec in data.get('events', {}).items():
         if (not isinstance(spec, dict) or set(spec) - {'event', 'matcher'}
                 or not isinstance(spec.get('event'), str) or not spec['event']
                 or not isinstance(spec.get('matcher', ''), str)):
-            raise fail(f'[events] {hook} needs event = "…" and an optional matcher = "…"')
-        events[hook] = HookEvent(spec['event'], spec.get('matcher'))
-    profile = CliProfile(kind=kind, start_args=tuple(args), events=events,
+            raise _error(name, f'[events] {hook} needs event = "…" and an optional matcher = "…"')
+    return data
+
+
+def check_default(text: str) -> dict[str, object]:
+    """default.toml's values; it must set exactly the safe keys, nothing more."""
+    data = _table(DEFAULT, text)
+    risky = set(data) - set(SAFE_DEFAULTS)
+    if risky:
+        raise _error(DEFAULT, 'only safe values may be shared; move to a CLI file: ' + ', '.join(sorted(risky)))
+    missing = set(SAFE_DEFAULTS) - set(data)
+    if missing:
+        raise _error(DEFAULT, 'missing ' + ', '.join(sorted(missing)))
+    return data
+
+
+def _build(kind: str, data: dict[str, object], name: str) -> CliProfile:
+    events = {hook: HookEvent(spec['event'], spec.get('matcher')) for hook, spec in data.get('events', {}).items()}
+    values = {key: data[key] for key in TEXT_KEYS if key in data}
+    profile = CliProfile(kind=kind, start_args=tuple(data['start_args']), events=events,
                          missing=dict(data.get('missing', {})), notes=dict(data.get('notes', {})), **values)
     if profile.owner_check not in OWNER_CHECKS:
-        raise fail(f'owner_check must be one of {", ".join(OWNER_CHECKS)}')
+        raise _error(name, f'owner_check must be one of {", ".join(OWNER_CHECKS)}')
     if profile.hooks_file and profile.answer_format not in ANSWER_FORMATS:
-        raise fail(f'answer_format must be one of {", ".join(ANSWER_FORMATS)}')
+        raise _error(name, f'answer_format must be one of {", ".join(ANSWER_FORMATS)}')
     if profile.hooks_file and not (profile.hooks_dir or profile.hooks_env):
-        raise fail('hooks_file needs hooks_dir or hooks_env')
+        raise _error(name, 'hooks_file needs hooks_dir or hooks_env')
     if events and not profile.hooks_file:
-        raise fail('[events] needs hooks_file')
+        raise _error(name, '[events] needs hooks_file')
     if profile.isolation_flag and not profile.process_name:
-        raise fail('isolation_flag needs process_name')
+        raise _error(name, 'isolation_flag needs process_name')
     return profile
 
 
@@ -122,23 +145,35 @@ def _folder() -> Traversable:
 
 
 @cache
-def load(kind: str) -> CliProfile | None:
-    """The built-in profile for a herdr agent kind, or None when there is none."""
-    if not isinstance(kind, str) or not KIND.fullmatch(kind):
-        return None
-    source = _folder() / f'{kind}.toml'
-    if not source.is_file():
-        return None
-    return parse(kind, source.read_text(encoding='utf-8'))
+def defaults() -> dict[str, object]:
+    return check_default((_folder() / f'{DEFAULT}.toml').read_text(encoding='utf-8'))
+
+
+def parse(kind: str, text: str) -> CliProfile:
+    """A CLI file's text on top of default.toml; ValueError says what is wrong."""
+    return _build(kind, {**defaults(), **_table(kind, text)}, kind)
+
+
+@cache
+def load(kind: str | None) -> CliProfile:
+    """The profile for a herdr agent kind: default.toml plus `<kind>.toml` when there is one.
+
+    A kind with no file, or a name that isn't a plain kind, gets the defaults alone
+    (no hooks, no quit command, `--model`)."""
+    name = kind if isinstance(kind, str) else ''
+    source = _folder() / f'{name}.toml'
+    if name != DEFAULT and KIND.fullmatch(name) and source.is_file():
+        return parse(name, source.read_text(encoding='utf-8'))
+    return _build(name, dict(defaults()), DEFAULT)
 
 
 def known_kinds() -> list[str]:
-    """Kinds with a built-in profile."""
-    return sorted(entry.name.removesuffix('.toml') for entry in _folder().iterdir()
-                  if entry.name.endswith('.toml') and KIND.fullmatch(entry.name.removesuffix('.toml')))
+    """Kinds with their own built-in file."""
+    names = (entry.name.removesuffix('.toml') for entry in _folder().iterdir() if entry.name.endswith('.toml'))
+    return sorted(name for name in names if name != DEFAULT and KIND.fullmatch(name))
 
 
 def session_payload(payload: dict[str, object]) -> bool:
     """True when a hook payload carries a key only a session-checked CLI sends."""
-    markers = (p.session_marker for p in map(load, known_kinds()) if p and p.owner_check == 'session')
+    markers = (p.session_marker for p in map(load, known_kinds()) if p.owner_check == 'session')
     return any(marker and marker in payload for marker in markers)

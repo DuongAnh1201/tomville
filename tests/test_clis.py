@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import tomllib
 
 import pytest
 
@@ -9,6 +10,7 @@ from tomville.core import clis, team, ville
 from tomville.core.settings import AgentSpec
 
 FIXTURES = Path(__file__).parent / 'fixtures'
+FILES = Path(clis.__file__).parent.parent / 'clis'
 
 
 def test_built_in_kinds_load() -> None:
@@ -16,15 +18,47 @@ def test_built_in_kinds_load() -> None:
     claude, codex = clis.load('claude'), clis.load('codex')
     assert claude is not None and codex is not None
     assert claude.owner_check == 'pane' and codex.owner_check == 'session'
+    assert claude.model_flag == codex.model_flag == '--model'  # both from default.toml
     assert codex.start_args == ('--no-daemon',) and claude.start_args == ()
     assert set(claude.events) == set(clis.FEATURES)
     assert set(codex.events) == {'prompt-log', 'permission-request', 'stop'}
 
 
-@pytest.mark.parametrize('kind', ['gemini', 'opencode', '', 'Codex', '../codex', 'codex.toml'])
-def test_other_or_odd_kinds_have_no_profile(kind: str) -> None:
-    assert clis.load(kind) is None
-    assert ville.hooks_path(kind) is None
+@pytest.mark.parametrize('kind', ['gemini', 'opencode', 'default', '', 'Codex', '../codex', 'codex.toml', None])
+def test_other_or_odd_kinds_get_the_defaults_alone(kind: str | None) -> None:
+    profile = clis.load(kind)
+    assert profile.hooks_path() is None and profile.events == {} and profile.quit_command is None
+    assert (profile.model_flag, profile.owner_check, profile.start_args) == ('--model', 'pane', ())
+    if kind is not None:
+        assert ville.hooks_path(kind) is None
+
+
+def test_default_file_holds_only_safe_values() -> None:
+    assert set(clis.defaults()) == set(clis.SAFE_DEFAULTS)
+    assert 'default' not in clis.known_kinds()
+
+
+@pytest.mark.parametrize('extra', [
+    'quit_command = "/quit"\n', 'hooks_file = "hooks.json"\n', 'answer_format = "claude-json"\n',
+    'isolation_flag = "--x"\n', '[events]\nstop = { event = "Stop" }\n', '[notes]\nsetup = "x"\n',
+])
+def test_default_file_refuses_risky_values(extra: str) -> None:
+    safe = 'model_flag = "--model"\nowner_check = "pane"\nstart_args = []\n'
+    assert set(clis.check_default(safe)) == set(clis.SAFE_DEFAULTS)
+    with pytest.raises(ValueError, match='only safe values'):
+        clis.check_default(safe + extra)
+
+
+def test_default_file_must_set_every_safe_value() -> None:
+    with pytest.raises(ValueError, match='missing start_args'):
+        clis.check_default('model_flag = "--model"\nowner_check = "pane"\n')
+
+
+@pytest.mark.parametrize('kind', ['claude', 'codex'])
+def test_cli_files_list_only_what_differs(kind: str) -> None:
+    own = tomllib.loads((FILES / f'{kind}.toml').read_text(encoding='utf-8'))
+    shared = clis.defaults()
+    assert not [key for key in own if key in shared and own[key] == shared[key]]
 
 
 @pytest.mark.parametrize('kind', ['claude', 'codex'])
