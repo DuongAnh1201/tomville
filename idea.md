@@ -213,6 +213,8 @@ Decided 2026-10-17 with Tom (M7). Lead shape only for now.
 
 **Questions per agent:** name, kind (any CLI `herdr agent start --kind` knows), model (free text passed as `--model`; empty = the CLI's default, so the list never goes stale), place (`worktree` by default, `tab`, `pane`; the lead `here`). Plus: "Add a secretary (Claude Haiku) to file issues and email you when work is finished?" and the email address.
 
+**CLI profiles from the answers (Tom, 2026-12-04, #159).** The setup questions build each agent's profile; nobody edits files by hand. A kind without a built-in file in `src/tomville/clis/` is asked for its extra start options and whether it takes `--model`; the answers are saved as `[clis.KIND]` in `ville.toml` (only `start_args` and `model_flag`) and laid over the built-in profile. Hooks never come from there: only from built-in, checked files. `tmv doctor` shows each agent's profile source and features.
+
 ```toml
 [agents.claude]
 kind = "claude"

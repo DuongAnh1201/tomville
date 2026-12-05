@@ -10,10 +10,16 @@ Built-in files in `tomville/clis/`, shipped with Tomville:
 
 Code asks the profile instead of comparing kind names. Files are checked
 strictly: an unknown key, hook, answer format or owner check is an error.
+
+A ville can add `[clis.KIND]` to `.tomville/ville.toml`, from the `tmv new` /
+`tmv setup` answers for a kind without its own file. Only `start_args` and
+`model_flag` are allowed there (`USER_KEYS`); hooks come only from the built-in,
+checked files. `profile_for` puts those answers over the built-in profile.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
 from functools import cache
 from importlib.resources import files
 from importlib.resources.abc import Traversable
@@ -41,6 +47,8 @@ KIND = re.compile(r'[a-z][a-z0-9-]*')
 TEXT_KEYS = ('hooks_env', 'hooks_dir', 'hooks_file', 'answer_format', 'owner_check', 'session_marker',
              'model_flag', 'quit_command', 'process_name', 'isolation_flag')
 TABLE_KEYS = ('events', 'missing', 'notes')
+# What a ville's `[clis.KIND]` may set: the setup answers. An empty model_flag: the CLI takes no model.
+USER_KEYS = ('start_args', 'model_flag')
 
 
 @dataclass(frozen=True)
@@ -165,6 +173,49 @@ def load(kind: str | None) -> CliProfile:
     if name != DEFAULT and KIND.fullmatch(name) and source.is_file():
         return parse(name, source.read_text(encoding='utf-8'))
     return _build(name, dict(defaults()), DEFAULT)
+
+
+def check_user(kind: str, table: object) -> dict[str, object]:
+    """A ville's `[clis.KIND]` table, checked: only the setup answers, never hooks."""
+    where = f'[clis.{kind}] in .tomville/ville.toml'
+    if not isinstance(kind, str) or not KIND.fullmatch(kind):
+        raise ValueError(f'clis: {kind!r} is not an agent kind (a lowercase word such as gemini)')
+    if not isinstance(table, dict):
+        raise ValueError(f'{where} must be a table')
+    hooks = sorted(set(table) - set(USER_KEYS) & (set(TEXT_KEYS) | set(TABLE_KEYS)))
+    if hooks:
+        raise ValueError(f'{where}: {", ".join(hooks)} not allowed; hooks, lead checks and pane commands come only from '
+                         "Tomville's built-in, checked CLI files. A ville may set only start_args and model_flag")
+    unknown = sorted(set(table) - set(USER_KEYS))
+    if unknown:
+        raise ValueError(f'{where}: unknown key {", ".join(unknown)}; only start_args and model_flag are allowed')
+    args = table.get('start_args', [])
+    if not isinstance(args, list) or not all(isinstance(a, str) and a for a in args):
+        raise ValueError(f'{where}: start_args must be a list of non-empty text')
+    flag = table.get('model_flag', '')
+    if not isinstance(flag, str) or (flag and not flag.startswith('-')) or any(c.isspace() for c in flag):
+        raise ValueError(f'{where}: model_flag must be an option such as "--model", or "" for none')
+    return dict(table)
+
+
+def profile_for(kind: str | None, user: Mapping[str, Mapping[str, object]] | None = None) -> CliProfile:
+    """The built-in profile, with the ville's `[clis.KIND]` answers over it (start options, model flag)."""
+    profile = load(kind)
+    answers = (user or {}).get(kind) if isinstance(kind, str) else None
+    if not answers:
+        return profile
+    changes: dict[str, object] = {}
+    if 'start_args' in answers:
+        changes['start_args'] = tuple(answers['start_args'])
+    if 'model_flag' in answers:
+        changes['model_flag'] = answers['model_flag']
+    return replace(profile, **changes)
+
+
+def profile_source(kind: str, user: Mapping[str, Mapping[str, object]] | None = None) -> str:
+    """Where a kind's profile comes from: `built-in`, `ville.toml`, both, or `none` (defaults only)."""
+    parts = (['built-in'] if kind in known_kinds() else []) + (['ville.toml'] if kind in (user or {}) else [])
+    return ' + '.join(parts) or 'none'
 
 
 def known_kinds() -> list[str]:

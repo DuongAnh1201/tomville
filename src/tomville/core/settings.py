@@ -100,17 +100,20 @@ class OfficeSettings(ReaderSettings):
     demo: bool = False
     still: bool = False
     agents: dict = None  # name -> AgentSpec, in ville order
+    clis: dict = None  # kind -> the ville's [clis.KIND] answers (start_args, model_flag), checked
     telegram: dict = None
     docs_roots: tuple[str, ...] = ('.', 'notes')
     docs_keep: int = 50
     start_timeout: float = DEFAULT_START_TIMEOUT
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
         super().__post_init__()
         if not isinstance(self.watch, bool):
             raise ValueError('board.watch must be a boolean')
         self.pets = self.pets or {}
         self.agents = self.agents or {}
+        from tomville.core.clis import check_user
+        self.clis = {kind: check_user(kind, table) for kind, table in (self.clis or {}).items()}
         self.telegram = telegram_settings(self.telegram or {})
         if isinstance(self.start_timeout, bool) or not 0 < self.start_timeout <= 300:
             raise ValueError('start_timeout must be between 0 and 300 seconds')
@@ -145,8 +148,8 @@ def merge_settings(base, updates):
     return base
 
 
-def settings_from_data(data):
-    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs'):
+def settings_from_data(data: dict) -> OfficeSettings:
+    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis'):
         if not isinstance(data.get(key, {}), dict):
             raise ValueError(f'{key} must be a TOML table')
     board = data.get('board', {})
@@ -173,7 +176,7 @@ def settings_from_data(data):
         layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
-        docs_roots=tuple(roots), docs_keep=keep, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
+        docs_roots=tuple(roots), docs_keep=keep, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), clis=data.get('clis', {}), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
     )
 
 
