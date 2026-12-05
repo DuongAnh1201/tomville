@@ -489,11 +489,11 @@ place = "tab"
 role = "secretary"
 email = "tom@example.com"
 
-[agents.gemini1]
-kind = "gemini"
+[agents.goose1]
+kind = "goose"
 place = "worktree"
 
-[clis.gemini]              # answers for a kind without a built-in file
+[clis.goose]               # answers for a kind without a built-in file
 start_args = ["--sandbox"]
 model_flag = "--model"     # "" = it takes no model
 ```
@@ -955,7 +955,25 @@ Other team shapes are not supported: setup stops before token entry; a running b
 
 For a Claude lead, coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
 
-What Tomville knows about each CLI lives in built-in files in `src/tomville/clis/`. `default.toml` holds the values every kind shares: the model flag (`--model`), the lead check (`owner_check = "pane"`) and start options (none). It is also the whole profile of a kind without its own file, so such an agent starts normally, gets no hooks and stops with `ctrl+c`. It may hold only these safe values; the loader refuses anything else there. Each CLI's own file (today `claude.toml` and `codex.toml`) lists only what differs: where its hooks file is, which Tomville hook goes under which event, the answer format, the quit command, and for Codex `--no-daemon`, the session-based lead check and why some features are off. Code reads the profile, never the kind name; `tomville.core.clis` checks every file strictly. Adding a CLI means adding its file, and its hooks only after a live check of the real ones. A ville's `[clis.KIND]` (the setup answers for a kind without its own file) adds to this profile, but may set only `start_args` and `model_flag`: its start options come after the built-in ones and never replace them (Codex always keeps `--no-daemon`), and its model flag is used.
+What Tomville knows about each CLI lives in built-in files in `src/tomville/clis/`. `default.toml` holds the values every kind shares: the model flag (`--model`), the lead check (`owner_check = "pane"`) and start options (none). It is also the whole profile of a kind without its own file, so such an agent starts normally, gets no hooks and stops with `ctrl+c`. It may hold only these safe values; the loader refuses anything else there. Each CLI's own file lists only what differs: where its hooks file is, which Tomville hook goes under which event, the answer format, the quit command, and for Codex `--no-daemon`, the session-based lead check and why some features are off. Code reads the profile, never the kind name; `tomville.core.clis` checks every file strictly. Adding a CLI means adding its file, and its hooks only after a live check of the real ones.
+
+Every kind `tmv new` offers has its own file. Only Claude and Codex have hooks so far; the others hold the documented basics, each value with its source in a comment, and a `[missing]` reason per feature, so `tmv setup` and `tmv up` say "not checked yet for KIND (hook probe: #161)". A value that could not be confirmed is left out, so the default applies (`--model`, no start options, `ctrl+c` to stop).
+
+| Kind | Hooks | Quit command | Model flag | Notes |
+| --- | --- | --- | --- | --- |
+| `claude` | all five | `/quit` | `--model` | |
+| `codex` | approvals, stop, prompt log | `/quit` | `--model` | starts with `--no-daemon`; session-checked lead |
+| `gemini` | none yet | `/quit` | `--model` | |
+| `qwen` | none yet | `/quit` | `--model` | |
+| `pi` | none yet | `/quit` | `--model` | |
+| `kimi` | none yet | `/exit` | `--model` | |
+| `copilot` | none yet | `/exit` | `--model` | `/exit` quits when it is the last session, as in a Tomville pane |
+| `cursor` | none yet | (`ctrl+c`) | `--model` | quit command not confirmed |
+| `grok` | none yet | (`ctrl+c`) | `--model` | no typed quit command documented |
+| `opencode` | none yet | (`ctrl+c`) | (`--model`) | neither documented in the current docs |
+| `amp` | none yet | (`ctrl+c`) | (`--model`) | no model option documented (leave the model empty); quits with Ctrl+C twice |
+
+Values in brackets are defaults, not confirmed for that CLI. A ville's `[clis.KIND]` (the setup answers for a kind without its own file) adds to this profile, but may set only `start_args` and `model_flag`: its start options come after the built-in ones and never replace them (Codex always keeps `--no-daemon`), and its model flag is used.
 
 Hook setup follows every distinct configured `[agents.NAME] kind` with a hooks file in its built-in profile, including workers and the secretary. Each shared file is written once. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`. Worker hooks log direct agent prompts in `messages.jsonl` with `via: hook`; Telegram hooks still verify lead ownership and ignore workers. A Codex-only team writes no Claude file. `--claude-settings` overrides only the Claude path, including for Claude workers.
 

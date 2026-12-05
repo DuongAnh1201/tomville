@@ -78,11 +78,22 @@ def test_codex_ignores_claude_override(project: Path) -> None:
 
 
 def test_other_kind_warns_and_installs_nothing(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    configure(project, 'gemini')
+    configure(project, 'goose')  # no built-in file: the generic reasons
     assert main(['setup', '--yes', '-C', str(project)]) == 0
     text = capsys.readouterr().out
     for feature in ('approval routing', 'denial notices', 'dialog answers', 'final-text questions', 'agent-prompt logging'):
-        assert any('lead gemini: no hooks' in line and feature in line for line in text.splitlines())
+        assert any('lead goose: no hooks' in line and feature in line for line in text.splitlines())
+    assert not ville.claude_settings_path().exists() and not ville.codex_hooks_path().exists()
+
+
+def test_gemini_lead_notices_show_the_missing_reasons(project: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    # #163: a built-in file with no hooks says why, one line per missing feature.
+    configure(project, 'gemini')
+    assert main(['setup', '--yes', '-C', str(project)]) == 0
+    lines = [line for line in capsys.readouterr().out.splitlines() if line.startswith('lead gemini:')]
+    assert lines and all(line.startswith('lead gemini: no hooks; ') and line.endswith('not checked yet for gemini (hook probe: #161)')
+                         for line in lines)
+    assert len(lines) == len(set(lines))
     assert not ville.claude_settings_path().exists() and not ville.codex_hooks_path().exists()
 
 

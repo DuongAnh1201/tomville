@@ -1,0 +1,14 @@
+# opencode: only what differs from default.toml; basics only, no hooks.
+# Loaded by tomville.core.clis. Every value cites its source; a value that could not
+# be confirmed is left out, so the default applies (#163).
+
+# No model_flag or quit_command: the current docs (https://opencode.ai/docs/tui, https://opencode.ai/docs/cli)
+# state neither, so the defaults apply (--model, ctrl+c).
+
+# No hooks yet: approvals for this CLI come later, through the hook probe (#161).
+[missing]
+permission-request = "Telegram approvals not checked yet for opencode (hook probe: #161)"
+permission-denied = "Telegram denial notices not checked yet for opencode (hook probe: #161)"
+ask-user-question = "Telegram dialog answers not checked yet for opencode (hook probe: #161)"
+stop = "Telegram final-text questions not checked yet for opencode (hook probe: #161)"
+prompt-log = "direct agent-prompt logging not checked yet for opencode (hook probe: #161)"

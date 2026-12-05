@@ -265,6 +265,7 @@ Optional, one bot per ville, lead + workers only for now. Design: `tomville-tele
 - [x] Move Claude/Codex specifics into built-in CLI profile files: a safe-only `src/tomville/clis/default.toml` shared by every kind, plus `claude.toml` / `codex.toml` with only what differs; no behaviour change (#158; hook files and setup output byte-identical)
 - [x] Install hooks for every configured agent kind once per file; keep Telegram lead-only and report only relevant per-agent gaps (#160; offline scratch Check passed, live Check pending)
 - [x] Setup answers build each agent's CLI profile: kinds without a built-in file are asked for start options and `--model`, saved as `[clis.KIND]` (no hooks allowed there); `tmv setup cli AGENT` redoes them; `tmv doctor` lists each agent's profile source and features (#159; live start pending)
+- [x] A CLI file for every kind `tmv new` offers (gemini, cursor, opencode, copilot, pi, amp, grok, qwen, kimi): documented basics only, each value with its source, no hooks, `[missing]` reasons for `tmv setup` / `tmv up` (#163; live quit/model check pending)
 
 **Check:** pair a real bot; text → the lead; `/codex1 …` → codex1; `/status` answers; another account is ignored; `tmv reply` arrives; the secretary's summary (with `--diff`) arrives; a blocked agent pings; with approvals on, ✅ approves the exact question and a changed question is refused; the office shows the 📱 walking in.
 
