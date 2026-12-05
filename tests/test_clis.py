@@ -14,7 +14,7 @@ FILES = Path(clis.__file__).parent.parent / 'clis'
 
 
 def test_built_in_kinds_load() -> None:
-    assert clis.known_kinds() == ['claude', 'codex']
+    assert clis.known_kinds() == sorted(ville.KINDS) and len(clis.known_kinds()) == 11
     claude, codex = clis.load('claude'), clis.load('codex')
     assert claude is not None and codex is not None
     assert claude.owner_check == 'pane' and codex.owner_check == 'session'
@@ -24,7 +24,7 @@ def test_built_in_kinds_load() -> None:
     assert set(codex.events) == {'prompt-log', 'permission-request', 'stop'}
 
 
-@pytest.mark.parametrize('kind', ['gemini', 'opencode', 'default', '', 'Codex', '../codex', 'codex.toml', None])
+@pytest.mark.parametrize('kind', ['goose', 'aider', 'default', '', 'Codex', '../codex', 'codex.toml', None])
 def test_other_or_odd_kinds_get_the_defaults_alone(kind: str | None) -> None:
     profile = clis.load(kind)
     assert profile.hooks_path() is None and profile.events == {} and profile.quit_command is None
@@ -54,7 +54,7 @@ def test_default_file_must_set_every_safe_value() -> None:
         clis.check_default('model_flag = "--model"\nowner_check = "pane"\n')
 
 
-@pytest.mark.parametrize('kind', ['claude', 'codex'])
+@pytest.mark.parametrize('kind', list(ville.KINDS))
 def test_cli_files_list_only_what_differs(kind: str) -> None:
     own = tomllib.loads((FILES / f'{kind}.toml').read_text(encoding='utf-8'))
     shared = clis.defaults()
@@ -135,3 +135,40 @@ def test_a_good_file_parses() -> None:
 def test_events_need_a_hooks_file() -> None:
     with pytest.raises(ValueError, match='needs hooks_file'):
         clis.parse('x', '[events]\nstop = { event = "Stop" }\n')
+
+
+# --- a file for every herdr kind (#163) -----------------------------------------------------------
+
+OTHER_KINDS = [kind for kind in ville.KINDS if kind not in ('claude', 'codex')]
+HOOK_KEYS = ('hooks_env', 'hooks_dir', 'hooks_file', 'answer_format', 'events', 'session_marker',
+             'owner_check', 'process_name', 'isolation_flag')
+
+
+@pytest.mark.parametrize('kind', OTHER_KINDS)
+def test_other_kind_files_are_basics_only(kind: str) -> None:
+    text = (FILES / f'{kind}.toml').read_text(encoding='utf-8')
+    own = tomllib.loads(text)
+    assert not set(own) & set(HOOK_KEYS)
+    assert set(own) <= {'model_flag', 'quit_command', 'start_args', 'missing'}
+    profile = clis.load(kind)
+    assert profile.hooks_path() is None and profile.events == {} and profile.owner_check == 'pane'
+    assert set(profile.missing) == set(clis.FEATURES)
+    assert all(f'not checked yet for {kind} (hook probe: #161)' in reason for reason in profile.missing.values())
+    for key in set(own) - {'missing'}:  # every value cites its source on its line
+        line = next(line for line in text.splitlines() if line.startswith(f'{key} ='))
+        assert '#' in line and ('http' in line or '--help' in line)
+
+
+@pytest.mark.parametrize('kind', OTHER_KINDS)
+@pytest.mark.parametrize('model', ['', 'some-model'])
+def test_start_args_for_every_kind(kind: str, model: str) -> None:
+    profile = clis.load(kind)
+    expected = [*profile.start_args, *([profile.model_flag, model] if model else [])]
+    assert team.agent_cli_args(AgentSpec(name='a', kind=kind, model=model)) == expected
+    assert expected == (['--model', model] if model else [])  # none of them needs start options
+
+
+def test_quit_commands_are_the_documented_ones() -> None:
+    quits = {kind: clis.load(kind).quit_command for kind in OTHER_KINDS}
+    assert quits == {'gemini': '/quit', 'cursor': None, 'opencode': None, 'copilot': '/exit', 'pi': '/quit',
+                     'amp': None, 'grok': None, 'qwen': '/quit', 'kimi': '/exit'}
