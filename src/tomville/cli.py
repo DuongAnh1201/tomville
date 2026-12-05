@@ -466,6 +466,8 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
         return input('Stop them? [y/N] ').strip().lower() in ('y', 'yes')
 
     if command == 'up':  # every agent is told to read AGENTS.md: make sure it holds the rules
+        for notice in ville.hook_notices(settings):
+            print(notice, file=sys.stderr, flush=True)
         try:
             changed = ville.install_rules(project, settings)
             if changed and not args.quiet:

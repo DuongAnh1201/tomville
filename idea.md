@@ -182,6 +182,8 @@ In the office: the sender's pet carries `✉` to the target's desk with a speech
 
 
 **Codex hooks** (checked 2026-10-17, Codex CLI 0.163.0): Codex has a hook system too. It is the `hooks` feature (stable, on in `~/.codex/config.toml`), with hooks in `~/.codex/hooks.json` in the same JSON shape as Claude's. herdr's Codex integration already uses a `SessionStart` hook there. Each hook has to be trusted once (a hash in `[hooks.state]`). Not checked yet: whether Codex offers a before-tool event like Claude's `PreToolUse`, and what its payload looks like. Until then, Codex messages are logged when Codex uses `tmv send`, and otherwise the pipeline's timing guess covers them.
+**Update 2026-12-04 (#149):** checked installed Codex 0.171.0 and its versioned hook source. It supports PermissionRequest, PreToolUse (Bash) and Stop with compatible tool_input/last_assistant_message fields. Setup now installs these for a Codex lead in CODEX_HOME/hooks.json, preserving existing hooks and configuration/trust. Codex lacks PermissionDenied and a hook-compatible answer path for request_user_input dialogs; setup/up warn, while final-text questions still use Stop. Other kinds get no hooks and explicit feature-gap notices. This keeps the original hooks claim above as the historical 2026-10-17 check.
+
 ## Look and feel
 
 - Retro game in a character grid, movement one cell at a time.
