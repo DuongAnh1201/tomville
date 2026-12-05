@@ -1,0 +1,14 @@
+# pi coding agent: only what differs from default.toml; basics only, no hooks.
+# Loaded by tomville.core.clis. Every value cites its source; a value that could not
+# be confirmed is left out, so the default applies (#163).
+
+quit_command = "/quit"   # "/quit | Quit pi" https://app.unpkg.com/@earendil-works/pi-coding-agent@0.83.0/files/README.md (v0.83.0)
+# model: --model <pattern>, the default (same README, Model Options)
+
+# No hooks yet: approvals for this CLI come later, through the hook probe (#161).
+[missing]
+permission-request = "Telegram approvals not checked yet for pi (hook probe: #161)"
+permission-denied = "Telegram denial notices not checked yet for pi (hook probe: #161)"
+ask-user-question = "Telegram dialog answers not checked yet for pi (hook probe: #161)"
+stop = "Telegram final-text questions not checked yet for pi (hook probe: #161)"
+prompt-log = "direct agent-prompt logging not checked yet for pi (hook probe: #161)"

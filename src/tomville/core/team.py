@@ -1,6 +1,7 @@
 """Sequential, restartable team startup and diagnostics. No UI dependencies."""
 from __future__ import annotations
 
+from collections.abc import Mapping
 import json
 import os
 import platform
@@ -13,7 +14,7 @@ import sys
 import time
 
 from tomville.core.commands import run_command
-from tomville.core import leads
+from tomville.core import clis, leads
 from tomville.core.herdr_cli import argv, usage_hint
 from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec, OfficeSettings
 
@@ -206,21 +207,32 @@ def pin_lead_session(project: Path, state: dict[str, object], agent: dict[str, o
     if not isinstance(value, str) or not value:
         return
     kind = agent.get('agent') or (session.get('agent') if isinstance(session, dict) else None)
-    if kind == 'codex' and not fresh:
+    profile = clis.load(kind if isinstance(kind, str) else None)
+    if profile.isolation_flag and not fresh:
         # Never establish the first pin from a legacy shared-daemon session. A
         # manually started lead must also demonstrate the isolated CLI flag.
         try:
             info = herdr(project, 'pane', 'process-info', '--pane', agent['pane_id'], timeout=5)
             process_info = info.get('process_info')
             foreground = process_info.get('foreground_processes', []) if isinstance(process_info, dict) else []
-            isolated = any(isinstance(process, dict) and process.get('name') == 'codex'
+            isolated = any(isinstance(process, dict) and process.get('name') == profile.process_name
                            and isinstance(process.get('argv'), list)
-                           and '--no-daemon' in process['argv'] for process in foreground)
+                           and profile.isolation_flag in process['argv'] for process in foreground)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             isolated = False
         if not isolated:
             return
     state['lead_session_id'] = value
+
+
+def agent_cli_args(spec: AgentSpec, user: Mapping[str, Mapping[str, object]] | None = None) -> list[str]:
+    """What `herdr agent start` passes to the CLI after `--`: its profile, with the ville's
+    `[clis.KIND]` answers over it. A kind that takes no model flag gets no model."""
+    profile = clis.profile_for(spec.kind, user)
+    args = list(profile.start_args)
+    if spec.model and profile.model_flag:
+        args += [profile.model_flag, spec.model]
+    return args
 
 
 def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
@@ -305,9 +317,7 @@ def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
             save_state(project, state)  # retain partial starts even if detection fails
             wait_shell(project, pane, settings.start_timeout)
             args = ['agent', 'start', name, '--kind', spec.kind, '--pane', pane, '--timeout', str(max(3001, int(settings.start_timeout * 1000)))]
-            cli_args = ['--no-daemon'] if spec.kind == 'codex' else []
-            if spec.model:
-                cli_args += ['--model', spec.model]
+            cli_args = agent_cli_args(spec, settings.clis)
             if cli_args:
                 args += ['--', *cli_args]
             herdr(project, *args, timeout=max(3.001, settings.start_timeout) + 10)
@@ -426,8 +436,9 @@ def down(project, name=None, *, settings=None, agents=False, confirm=None):
                         raise OSError('pane agent identity is unavailable; kept for inspection')
                     if agent:
                         kind = agent.get('agent') or record.get('kind')
-                        if kind in ('claude', 'codex'):
-                            herdr(project, 'agent', 'prompt', pane, '/quit')
+                        profile = clis.load(kind if isinstance(kind, str) else None)
+                        if profile.quit_command:
+                            herdr(project, 'agent', 'prompt', pane, profile.quit_command)
                         else:
                             herdr(project, 'agent', 'send-keys', pane, 'ctrl+c')
                         print(f'waiting for {target} to quit…', file=sys.stderr, flush=True)

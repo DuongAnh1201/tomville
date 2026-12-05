@@ -69,13 +69,15 @@ def test_agent_defaults_with_a_secretary(tmp_path: Path, monkeypatch: pytest.Mon
 
 
 def test_custom_model_each_place_and_no_secretary(tmp_path):
-    a = wizard(tmp_path, 'claude', 'claude-opus-5-5', 'gemini', 'gemini-x', 'tab', 'codex', '', 'pane', 'no', tail=(None,) * 3 + ('tasks-md', '30', 'yes', None))
+    a = wizard(tmp_path, 'claude', 'claude-opus-5-5', 'goose', 'goose-x', '--sandbox', 'yes', 'tab', 'codex', '', 'pane', 'no',
+               tail=(None,) * 3 + ('tasks-md', '30', 'yes', None))
     assert a.agent_specs == {
         'boss': {'kind': 'claude', 'model': 'claude-opus-5-5', 'place': 'here'},
-        'w1': {'kind': 'gemini', 'model': 'gemini-x', 'place': 'tab'},
+        'w1': {'kind': 'goose', 'model': 'goose-x', 'place': 'tab'},
         'w2': {'kind': 'codex', 'model': '', 'place': 'pane'},
     }
     assert a.secretary == '' and 'secretary' not in settings_from_data(a.data()).agents
+    assert a.clis == {'goose': {'start_args': ['--sandbox'], 'model_flag': '--model'}}  # built-in kinds add nothing
 
 
 def test_bad_place_and_kind_are_asked_again(tmp_path):

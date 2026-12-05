@@ -9,7 +9,26 @@ import subprocess
 from tomville.core.commands import run_command
 from tomville.core.herdr_cli import TESTED_RANGE, tested_version
 from tomville.core.events import EventReader, agent_list
-from tomville.core.settings import config_path
+from tomville.core.settings import OfficeSettings, config_path
+
+
+def profile_checks(settings: OfficeSettings) -> list[dict[str, object]]:
+    """One line per agent: its kind, where its CLI profile comes from, and which features are on or off."""
+    from tomville.core import clis
+
+    checks = []
+    for name, spec in settings.agents.items():
+        profile = clis.profile_for(spec.kind, settings.clis)
+        source = clis.profile_source(spec.kind, settings.clis)
+        on = [feature for hook, feature in clis.FEATURES.items() if hook in profile.events]
+        off = [feature for hook, feature in clis.FEATURES.items() if hook not in profile.events]
+        start = ' '.join(profile.start_args) or 'none'
+        model = (f'{profile.model_flag} {spec.model}' if profile.model_flag else f'not passed ({spec.kind} takes no model flag): {spec.model}'
+                 ) if spec.model else 'CLI default'
+        detail = (f'kind {spec.kind}, profile {source}; start options: {start}; model: {model}; '
+                  f'on: {", ".join(on) or "none"}; off: {", ".join(off) or "none"}')
+        checks.append(dict(name=f'CLI {name}', ok=True, detail=detail, fix='', required=False))
+    return checks
 
 
 def diagnose(project, settings, config=None):
@@ -92,5 +111,6 @@ def diagnose(project, settings, config=None):
     telegram_ok, detail = health(settings)
     add('Telegram', telegram_ok, detail, 'Check the bot log; restart tmv telegram run' if 'last successful poll' in detail else 'tmv telegram setup')
     add('GitHub watch', True, f'{"enabled" if settings.watch else "off (opt-in)"}; interval {settings.check_seconds:g} seconds ([board] check_seconds; tmv watch works manually)' if settings.source == 'github' else 'not active (board is not GitHub)')
+    checks += profile_checks(settings)
     add('Settings', True, str(config_path(config)))
     return {'checks': checks, 'problems': sum(not c['ok'] and c['required'] for c in checks), 'warnings': sum(not c['ok'] and not c['required'] for c in checks)}

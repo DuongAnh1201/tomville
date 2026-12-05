@@ -14,7 +14,7 @@ import sys
 import tempfile
 import time
 
-from tomville.core import messages, team, leads
+from tomville.core import clis, messages, team, leads
 from tomville.core.models import Message
 from tomville.core.questions import question_lines
 from tomville.core.locks import file_lock
@@ -98,23 +98,33 @@ def resolve_ville(cwd, pane):
 
 
 def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, object], pane: str) -> bool:
-    """Codex hooks must match a pinned lead session; an inherited pane alone proves nothing."""
+    """Hooks of a session-checked CLI (clis/<kind>.toml `owner_check = "session"`, e.g. Codex)
+    must match the pinned lead session; an inherited pane alone proves nothing."""
     state = team.load_state(project)
     spec = settings.agents.get(settings.lead)
     kind = state.get('lead_kind') or (spec.kind if spec else None)
-    if kind != 'codex' and 'turn_id' not in payload:
-        return True  # Claude's existing pane/ville checks still apply.
+    by_session = clis.load(kind if isinstance(kind, str) else None).owner_check == 'session'
+    if not by_session and not clis.session_payload(payload):
+        return True  # pane-checked leads (Claude): the existing pane/ville checks still apply.
     pinned = state.get('lead_session_id')
     session = payload.get('session_id')
-    return (kind == 'codex' and state.get('lead_pane') == pane
+    return (by_session and state.get('lead_pane') == pane
             and isinstance(pinned, str) and bool(pinned)
             and isinstance(session, str) and session == pinned)
 
 
-def active(project, settings, data, now):
+def verified_lead(project: Path, settings: OfficeSettings) -> bool:
+    state = team.load_state(project)
+    spec = settings.agents.get(settings.lead)
+    kind = spec.kind if spec else state.get('lead_kind', 'claude')
+    return isinstance(kind, str) and clis.load(kind).verified
+
+
+def active(project: Path, settings: OfficeSettings, data: dict[str, object], now: float) -> bool:
     return (data['status'] == 'pending' and now < data['deadline']
             and data['lead'] == settings.lead and eligible(project, settings, data['pane'])
-            and (data['kind'] not in ('permission-request', 'ask-user-question') or settings.telegram['approvals']))
+            and (data['kind'] not in clis.ANSWER_HOOKS
+                 or (settings.telegram['approvals'] and verified_lead(project, settings))))
 
 
 def request_summary(kind: str, payload: dict[str, object]) -> str:
@@ -149,6 +159,8 @@ def submit(project, settings, pane, kind, payload, now):
     return data
 
 
+# denial() and result() write the 'claude-json' answer format, the only one in
+# clis.ANSWER_FORMATS; a CLI with another format needs its writer here first.
 def denial(kind, reason):
     if kind == 'permission-request':
         return {'hookSpecificOutput': {'hookEventName': 'PermissionRequest', 'decision': {'behavior': 'deny', 'message': reason}}}
@@ -193,6 +205,8 @@ def hook(kind: str, stream: TextIO | None = None, *, out: TextIO | None = None,
             return 0
         project, settings = found
         if not session_matches(project, settings, payload, pane):
+            return 0
+        if kind in clis.ANSWER_HOOKS and not verified_lead(project, settings):
             return 0
         if kind == 'ask-user-question' and payload.get('tool_name') != 'AskUserQuestion':
             return 0

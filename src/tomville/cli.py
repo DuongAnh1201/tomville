@@ -54,6 +54,12 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument('--limit', type=int, default=1000, help='maximum issue/PR history per list; fail visibly if reached')
     doctor = commands.add_parser('doctor', help='check setup and print fixes')
     common_options(doctor)
+    clis = commands.add_parser('clis', help='show the CLI profiles shipped with Tomville (read-only)')
+    common_options(clis)
+    cli_commands = clis.add_subparsers(dest='clis_command')
+    cli_show = cli_commands.add_parser('show', help='show a merged built-in profile and its sources')
+    common_options(cli_show)
+    cli_show.add_argument('kind')
     config = commands.add_parser('config', help='read and write user settings')
     common_options(config)
     config_commands = config.add_subparsers(dest='config_command', required=True)
@@ -83,17 +89,23 @@ def build_parser() -> argparse.ArgumentParser:
     reply_source.add_argument('--diff', type=positive_issue, metavar='PR', help='send a GitHub PR diff with per-file headers')
     reply_source.add_argument('--diff-file', type=Path, metavar='FILE', help='send a saved git diff')
     hook = commands.add_parser('hook', help=argparse.SUPPRESS)
-    hook.add_argument('name', choices=('claude-pre-tool-use', 'permission-request', 'permission-denied', 'ask-user-question', 'stop'))
+    hook.add_argument('name', choices=('claude-pre-tool-use', 'permission-request', 'permission-denied', 'ask-user-question', 'stop', 'probe-record'))
+    hook.add_argument('--probe-project', type=Path)
+    hook.add_argument('--kind')
+    hook.add_argument('--run')
+    hook.add_argument('--feature')
+    hook.add_argument('--probe-marker')
     new = commands.add_parser('new', help='create a new ville for this project')
     common_options(new)
     new.add_argument('name', nargs='?', help='name of the ville')
     new.add_argument('--yes', action='store_true', help='accept the defaults, no questions')
     new.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
-    setup = commands.add_parser('setup', help='redo emoji test, labels, agent rules or the Claude hook')
+    setup = commands.add_parser('setup', help='redo emoji test, CLI questions, labels, agent rules or the Claude hook')
     common_options(setup)
     setup.add_argument('--yes', action='store_true', help='redo labels, rules and hook without asking; skip the emoji test unless --style is given')
     setup.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
-    setup.add_argument('setup_part', nargs='?', choices=('launcher',))
+    setup.add_argument('setup_part', nargs='?', choices=('launcher', 'cli', 'probe'),
+                       help='launcher KIND: install a launcher; cli AGENT: redo CLI questions; probe KIND: record-only hook check')
     setup.add_argument('kind', nargs='?')
     up = commands.add_parser('up', help='start the team and office in herdr')
     common_options(up)
@@ -318,6 +330,18 @@ def doc_command(args: argparse.Namespace, project: Path, settings: OfficeSetting
     return 0
 
 
+
+def clis_command(args: argparse.Namespace) -> int:
+    from tomville.core import cli_info
+
+    if args.clis_command == 'show':
+        detail = cli_info.describe(args.kind)
+        output(detail, args, cli_info.format_profile(detail))
+    else:
+        rows = cli_info.list_profiles()
+        output(rows, args, cli_info.format_table(rows))
+    return 0
+
 def config_command(args):
     path = config_path(args.config)
     watch_root = None
@@ -495,24 +519,45 @@ def new_command(args, project, *, start=True):
     return int(failed > 0)
 
 
-def setup_command(args, project, settings):
+def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
     from tomville.core import ville
 
+    if args.setup_part == 'probe':
+        from tomville.core import probe
+        if not args.kind:
+            raise ValueError('usage: tmv setup probe KIND')
+        if not ville.has_ville(project):
+            raise ValueError('no ville in this project; run tmv new first')
+        probe.require_lead(project, settings)
+        if not sys.stdin.isatty():
+            raise ValueError('hook probe requires interactive confirmation; --yes cannot bypass it')
+        target = args.claude_settings if args.kind == 'claude' else None
+        return int(not probe.run(project, settings, args.kind, input, target=target))
     if args.setup_part == 'launcher':
         from tomville.core.team import install_launcher
         if not args.kind:
             raise ValueError('usage: tmv setup launcher KIND')
         output({'result': install_launcher(args.kind, lambda question: args.yes or confirm(question))}, args)
         return 0
-    if args.kind:
+    if args.kind and args.setup_part != 'cli':
         raise ValueError('unexpected setup argument')
     if not ville.has_ville(project):
         raise ValueError('no ville in this project; run `tmv new` first')
+    if args.setup_part == 'cli':
+        if not args.kind:
+            raise ValueError('usage: tmv setup cli AGENT (or KIND)')
+        spec = settings.agents.get(args.kind)
+        kind = spec.kind if spec else args.kind
+        print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
+        return 0
     updates = {key: getattr(args, key) for key in ('style', 'theme') if hasattr(args, key)}
     if 'style' not in updates and not args.yes and confirm('Redo the emoji test?'):
         updates['style'] = ville.calibrate(prompt)
     if updates:
         print(f'Saved {ville.update_ville(project, updates)}: ' + ', '.join(f'{k} = {v}' for k, v in updates.items()))
+    for kind in ville.asked_kinds(settings):
+        if not args.yes and confirm(f'Redo the CLI questions for {kind} (start options, model flag)?'):
+            print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
     steps = [step for step in ville.STEPS if args.yes or confirm(f'Redo {step}?')]
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 
@@ -588,13 +633,18 @@ def dependency_checks():
     return checks
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     for name, default in {'project': Path.cwd(), 'config': None, 'json': False, 'no_color': False, 'quiet': False, 'verbose': False}.items():
         if not hasattr(args, name):
             setattr(args, name, default)
     if args.command == 'hook':
+        if args.name == 'probe-record':
+            from tomville.core import probe
+            if args.probe_project is None or not args.kind or not args.run or not args.feature:
+                return 0
+            return probe.record(args.probe_project, args.kind, args.run, args.feature, sys.stdin)
         if args.name == 'claude-pre-tool-use':
             from tomville.core.messages import claude_hook
             return claude_hook()
@@ -602,6 +652,8 @@ def main(argv=None):
         return hook(args.name)
     project = args.project.expanduser().resolve()
     try:
+        if args.command == 'clis':
+            return clis_command(args)
         if args.command == 'config':
             return config_command(args)
         if not project.is_dir():

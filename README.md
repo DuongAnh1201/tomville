@@ -467,7 +467,9 @@ tmv down     # closes only the office; agents keep working
 tmv down --agents  # confirms, then stops all configured agents and the office
 ```
 
-**Questions.** For each agent: its name, its **kind** (`claude`, `codex`, `gemini`, … any kind `herdr agent start --kind` knows), its **model** (free text passed as `--model`; empty means the CLI's own default, so the list never goes stale) and its **place**:
+**Questions.** For each agent: its name, its **kind** (`claude`, `codex`, `gemini`, … any kind `herdr agent start --kind` knows), its **model** (free text passed with the CLI's model flag, `--model` by default; empty means the CLI's own default, so the list never goes stale) and its **place**.
+
+A kind without its own file in `src/tomville/clis/` gets two more questions, once per kind: "Extra start options for KIND? (empty = none)" (typed as on a command line) and "Does KIND take a model with --model? (yes/no)" (no: the model is not passed). The answers are that kind's profile, saved as `[clis.KIND]` in `ville.toml` with only `start_args` and `model_flag` (`""` = no model flag). Nobody edits files by hand: `tmv setup` offers to redo them, and `tmv setup cli AGENT` redoes them for that agent's kind. `[clis.KIND]` can never set hooks, events, the answer format, the lead check or a quit command; those come only from Tomville's built-in, checked files, and the ville is refused if it tries. Places:
 
 | Place | What Tomville makes |
 | --- | --- |
@@ -496,6 +498,14 @@ model = "claude-haiku-5-5"
 place = "tab"
 role = "secretary"
 email = "tom@example.com"
+
+[agents.goose1]
+kind = "goose"
+place = "worktree"
+
+[clis.goose]               # answers for a kind without a built-in file
+start_args = ["--sandbox"]
+model_flag = "--model"     # "" = it takes no model
 ```
 
 `color` is an optional persistent agent identity color in `#RRGGBB` form. If omitted, Tomville assigns a deterministic unique color from the shared palette for the current agent roster. `work_category` is also optional and may be one of `planning`, `development`, `research`, `review`, `testing`, `documentation`, `deployment`, `coordination`, `idle`, `blocked`, or `unknown`. It describes work, not the agent's identity. GitHub issues can set task metadata with a `category:<value>` label; `TASKS.md` may add an optional `category` column.
@@ -674,6 +684,8 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `send AGENT TEXT` | Prompt another agent and log who sent it (see [Who talks to whom](#who-talks-to-whom)). For agents to use instead of `herdr agent prompt` | `--wait`, `--timeout MS` (passed to herdr) |
 | `status` | Print the team and board once, then exit. Like `claude -p`: no app opens | `--json`, `--watch [SEC]` (reprint every N s), `--agent NAME` |
 | `doctor` | Check the setup and print fixes | `--json` |
+| `clis` | List packaged CLI profiles: approvals, feature count, start options, model flag and quit; final row covers any other kind | `--json` |
+| `clis show KIND` | Show the full built-in profile, value sources, resolved hook path and missing-feature reasons | `--json` |
 | `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
@@ -694,6 +706,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `doc revert PATH TAG` | Restore a deleted doc, or an old version as a **new** edit: same lock, merge and conflict rules as `edit`, logged | `--base TAG`, `--merge`, `--as NAME` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
 | `down [NAME] [--office \| --agents] [--yes]` | Default/`--office`: close only the office. `NAME`: one owned agent. `--agents`: confirm, then stop all ville agents and the office; pre-existing panes and the caller stay | |
+| `setup probe KIND` | Lead-only, interactive record-only hook check inside herdr; saves evidence and restores the original hooks | `--yes` cannot bypass confirmation |
 | `setup launcher KIND` | Write a `~/.local/bin` wrapper that runs the real binary, so herdr can detect it (asks first) | |
 | `setup` | Redo parts of setup for this ville: emoji calibration, labels, agent rules, hook | `--yes` (no questions; skips the emoji test unless `--style` is given), `--style`, `--theme`, `--claude-settings FILE` |
 | `pets list` | Show every pet, animated | `--style` |
@@ -975,13 +988,41 @@ Other team shapes are not supported: setup stops before token entry; a running b
 
 For a Claude lead, coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
 
-Hook setup follows the configured lead's `[agents.NAME] kind`. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`.
+What Tomville knows about each CLI lives in built-in files in `src/tomville/clis/`. `default.toml` holds the values every kind shares: the model flag (`--model`), the lead check (`owner_check = "pane"`) and start options (none). It is also the whole profile of a kind without its own file, so such an agent starts normally, gets no hooks and stops with `ctrl+c`. It may hold only these safe values; the loader refuses anything else there. Each CLI's own file lists only what differs: where its hooks file is, which Tomville hook goes under which event, the answer format, the quit command, and for Codex `--no-daemon`, the session-based lead check and why some features are off. Code reads the profile, never the kind name; `tomville.core.clis` checks every file strictly. Adding a CLI means adding its file, and its hooks only after a live check of the real ones.
 
-Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash logs direct agent prompts, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up print these gaps. Other lead kinds get explicit unavailable-feature notices and no hook installation.
+Every kind `tmv new` offers has its own file. Only Claude and Codex have hooks so far; the others hold the documented basics, each value with its source in a comment, and a `[missing]` reason per feature, so `tmv setup` and `tmv up` say "not checked yet for KIND (hook probe: #161)". A value that could not be confirmed is left out, so the default applies (`--model`, no start options, `ctrl+c` to stop).
+
+| Kind | Hooks | Quit command | Model flag | Notes |
+| --- | --- | --- | --- | --- |
+| `claude` | all five | `/quit` | `--model` | |
+| `codex` | approvals, stop, prompt log | `/quit` | `--model` | starts with `--no-daemon`; session-checked lead |
+| `gemini` | none yet | `/quit` | `--model` | |
+| `qwen` | none yet | `/quit` | `--model` | |
+| `pi` | none yet | `/quit` | `--model` | |
+| `kimi` | none yet | `/exit` | `--model` | |
+| `copilot` | none yet | `/exit` | `--model` | `/exit` quits when it is the last session, as in a Tomville pane |
+| `cursor` | none yet | (`ctrl+c`) | `--model` | quit command not confirmed |
+| `grok` | none yet | (`ctrl+c`) | `--model` | no typed quit command documented |
+| `opencode` | none yet | (`ctrl+c`) | (`--model`) | neither documented in the current docs |
+| `amp` | none yet | (`ctrl+c`) | (`--model`) | no model option documented (leave the model empty); quits with Ctrl+C twice |
+
+Values in brackets are defaults, not confirmed for that CLI. A ville's `[clis.KIND]` (the setup answers for a kind without its own file) adds to this profile, but may set only `start_args` and `model_flag`: its start options come after the built-in ones and never replace them (Codex always keeps `--no-daemon`), and its model flag is used.
+
+Inspect the shipped profiles with `tmv clis` or `tmv clis show codex` (`--json` works for both). `show` marks values inherited from `default.toml`, names the built-in file it read and resolves hook paths using the current environment. Missing-feature reasons use the same wording as setup; a valid unknown kind shows the shared defaults alone. These commands read only the installed package: they do not copy a profile folder, load ville/user settings, write hooks or call herdr. They show built-ins before ville overrides; `tmv doctor` shows each configured agent's profile. Approval support requires a verified profile.
+
+Hook setup follows every distinct configured `[agents.NAME] kind` with a hooks file in its built-in profile, including workers and the secretary. Each shared file is written once. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`. Worker hooks log direct agent prompts in `messages.jsonl` with `via: hook`; Telegram hooks still verify lead ownership and ignore workers. A Codex-only team writes no Claude file. `--claude-settings` overrides only the Claude path, including for Claude workers.
+
+Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash logs direct agent prompts, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up label feature notices by agent and kind. Telegram gaps are reported only for a lead using those features; workers get logging and hook-setup notices. Kinds without a hooks file get no hook installation.
 
 Tomville starts every Codex agent (lead, worker or secretary) with `--no-daemon`, before any optional `--model` argument. This keeps hooks and herdr's SessionStart hook in that agent's own pane environment. A shared Codex daemon can inherit a different pane's HERDR_PANE_ID and mix up session ownership. Existing Codex agents are not restarted automatically: restart legacy sessions in fresh panes with `--no-daemon`, then run `tmv up` before relying on Telegram routing.
 
 `tmv up` pins the lead's session ID in `.tomville/team.json`. For an existing Codex lead it first checks for `--no-daemon` in the foreground Codex process arguments. Missing process/session metadata leaves Codex hook routing off. A Codex hook must match both the lead pane and this pinned session; a missing or different session creates no phone request and leaves approval in the Codex pane. Repeated up in the same pane/terminal preserves the original pin rather than trusting a session ID that a stray SessionStart may have overwritten. A fresh launch or replacement pane can establish a new pin. The hook makes no herdr call for this check.
+
+A built-in CLI profile must explicitly set `verified = true` before Tomville installs or handles `permission-request` and `ask-user-question`. Claude and Codex are verified; every other profile defaults to false. `default.toml` and ville overrides cannot set verification. Logging, Stop and feature notices remain available without verification. A successful probe is evidence for a reviewed profile change, and never changes verification itself.
+
+Run `tmv setup probe KIND` interactively from the recorded herdr lead pane. It asks before changing hooks, backs up their exact bytes in `.tomville/probe/KIND/hooks.backup.json`, and temporarily replaces Tomville's handlers with marked record-only commands for that profile's events. Other user hooks and herdr's SessionStart hook stay installed. Start or restart the target agent, request a harmless command requiring permission, and answer it in the agent's pane; then enter its herdr name. The probe checks the declared JSON format, session ID, event, project cwd and hook pane against that agent's independent herdr metadata. It saves private recordings and `report.json` beside the backup and reports each failed check. These files can contain tool input; they stay in ignored `.tomville/`.
+
+For Codex, trust the temporary commands in `/hooks` before testing: changing a command changes its trust hash. The probe restores the exact original hook file in `finally`, including after cancellation or errors, bringing back the original command hashes. Tomville never edits `config.toml` or trust state. Do not edit that hooks file while a probe is running. If a process is killed before cleanup, the next setup hook step or probe removes the marked leftovers and says so; it restores the backup when it belongs to that ville. Without a local backup it removes only the marked commands, preserving unrelated hooks. Restart the agent after restoration if it caches hooks.
 
 After Codex setup, review and trust the Tomville hooks in Codex `/hooks`; enable `[features] hooks = true` if disabled and restart the session as needed. Tomville leaves `config.toml` and hook trust hashes untouched. The legacy `tmv hook claude-pre-tool-use` entry point also handles Codex's compatible Bash payload; its name does not limit it to Claude. See the [Codex hook guide](https://learn.chatgpt.com/docs/hooks) for hook discovery and trust.
 
