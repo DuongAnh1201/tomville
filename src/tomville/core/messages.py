@@ -8,6 +8,7 @@ messages end up in one place.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -19,11 +20,13 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TextIO
 
 from tomville.core.models import Message
 
 LOG = Path('.tomville') / 'messages.jsonl'
 TELEGRAM_PREFIX = '📱 Tom (Telegram): '
+CALL_WINDOW = 10  # seconds: without a tool_use_id, a repeat of the same command this soon is the same call
 
 
 def repo_root(cwd: Path) -> Path:
@@ -41,10 +44,12 @@ def log_path(project: Path) -> Path:
     return project / LOG
 
 
-def append(project: Path, message: Message) -> None:
+def append(project: Path, message: Message, call: str | None = None) -> None:
     path = log_path(project)
     path.parent.mkdir(parents=True, exist_ok=True)
     line = {'time': message.time.isoformat(timespec='seconds'), 'from': message.sender, 'to': message.to, 'text': message.text, 'via': message.via}
+    if call:
+        line['call'] = call  # hook lines: lets a re-fired PreToolUse for the same call be skipped
     with path.open('a', encoding='utf-8') as f:
         f.write(json.dumps(line, ensure_ascii=False) + '\n')
 
@@ -134,7 +139,24 @@ def prompts_in(command: str) -> list[tuple[str, str]]:
     return found
 
 
-def claude_hook(stdin=None) -> int:
+def logged_calls(project: Path) -> dict[str, datetime]:
+    """The hook's `call` keys already in the log, each with the time it was last logged."""
+    calls: dict[str, datetime] = {}
+    path = log_path(project)
+    if not path.exists():
+        return calls
+    for line in path.read_text(encoding='utf-8').splitlines():
+        try:
+            d = json.loads(line)
+            call, when = d.get('call'), datetime.fromisoformat(d['time'])
+        except (ValueError, KeyError, AttributeError, TypeError):
+            continue
+        if isinstance(call, str):
+            calls[call] = when
+    return calls
+
+
+def claude_hook(stdin: TextIO | None = None) -> int:
     """Claude Code PreToolUse hook: log direct `herdr agent prompt` calls.
 
     Never blocks the tool call and prints nothing, whatever goes wrong.
@@ -148,8 +170,23 @@ def claude_hook(stdin=None) -> int:
             return 0
         project = repo_root(Path(data.get('cwd') or os.getcwd()))
         sender = sender_name()
-        for to, text in found:
-            append(project, Message(datetime.now(timezone.utc), sender, to, text, 'hook'))
+        session, call_id = data.get('session_id'), data.get('tool_use_id')
+        command = data.get('tool_input', {}).get('command', '')
+        digest = hashlib.sha256(command.encode('utf-8')).hexdigest()
+        logged = logged_calls(project)
+        now = datetime.now(timezone.utc)
+        for index, (to, text) in enumerate(found):
+            # One tool call can fire PreToolUse again (Codex, around an approval request): log it once.
+            if call_id:  # the payload names the call: same id, same call
+                call = f'{session}:{call_id}:{index}'
+                again = call in logged
+            else:  # no id: the same command from the same session, fired again within a short window
+                call = f'{session}:{digest}:{index}'
+                again = call in logged and (now - logged[call]).total_seconds() < CALL_WINDOW
+            if again:
+                continue
+            append(project, Message(now, sender, to, text, 'hook'), call)
+            logged[call] = now
     except Exception:  # a broken hook must never stop Claude
         pass
     return 0

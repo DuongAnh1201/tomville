@@ -263,6 +263,8 @@ herdr shows what each agent is doing, but not who sent a prompt to whom: when th
 | Claude Code hook | A `PreToolUse` hook on Bash catches any `herdr agent prompt …` Claude runs directly and logs it with the sender's pane | Exact for Claude as sender, even if it forgets `tmv send`. `tmv setup` installs it. Codex: check whether it has an equivalent hook |
 | Timing guess | Sender was `working`, then the target became `working` within a few seconds | Fallback only; shown as `? → codex1` |
 
+A direct prompt from the hook is logged when attempted: PreToolUse runs before approval, so a prompt that is then denied is still logged. When the hook fires again for the same tool call, the prompt is logged once: by `session_id` + `tool_use_id` when the payload has a `tool_use_id`, otherwise by the same command from the same session within 10 seconds.
+
 The log is one JSON line per message in `.tomville/messages.jsonl` in the project:
 
 ```json
