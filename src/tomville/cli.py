@@ -53,6 +53,12 @@ def build_parser() -> argparse.ArgumentParser:
     watch.add_argument('--limit', type=int, default=1000, help='maximum issue/PR history per list; fail visibly if reached')
     doctor = commands.add_parser('doctor', help='check setup and print fixes')
     common_options(doctor)
+    clis = commands.add_parser('clis', help='show the CLI profiles shipped with Tomville (read-only)')
+    common_options(clis)
+    cli_commands = clis.add_subparsers(dest='clis_command')
+    cli_show = cli_commands.add_parser('show', help='show a merged built-in profile and its sources')
+    common_options(cli_show)
+    cli_show.add_argument('kind')
     config = commands.add_parser('config', help='read and write user settings')
     common_options(config)
     config_commands = config.add_subparsers(dest='config_command', required=True)
@@ -320,6 +326,18 @@ def doc_command(args: argparse.Namespace, project: Path, settings: OfficeSetting
     return 0
 
 
+
+def clis_command(args: argparse.Namespace) -> int:
+    from tomville.core import cli_info
+
+    if args.clis_command == 'show':
+        detail = cli_info.describe(args.kind)
+        output(detail, args, cli_info.format_profile(detail))
+    else:
+        rows = cli_info.list_profiles()
+        output(rows, args, cli_info.format_table(rows))
+    return 0
+
 def config_command(args):
     path = config_path(args.config)
     watch_root = None
@@ -565,6 +583,8 @@ def main(argv: list[str] | None = None) -> int:
         return hook(args.name)
     project = args.project.expanduser().resolve()
     try:
+        if args.command == 'clis':
+            return clis_command(args)
         if args.command == 'config':
             return config_command(args)
         if not project.is_dir():
