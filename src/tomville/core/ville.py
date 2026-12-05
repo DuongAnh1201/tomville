@@ -514,7 +514,14 @@ def hook_notices(settings: OfficeSettings) -> list[str]:
         if not profile.verified:
             lines.extend(f'{label}: {clis.FEATURES[hook]} unavailable (hooks not verified; run tmv setup probe {kind})'
                          for hook in clis.ANSWER_HOOKS if hook in used and hook in profile.events)
-        lines.extend(f'{label}: {note}' for note in profile.notes.values())
+    agents_by_kind: dict[str, list[str]] = {}
+    for name, spec in settings.agents.items():
+        agents_by_kind.setdefault(spec.kind, []).append(name)
+    if not agents_by_kind:
+        kind = lead_kind(settings)
+        agents_by_kind[kind] = [settings.lead or kind]
+    for kind, names in agents_by_kind.items():
+        lines.extend(f'{kind} ({", ".join(names)}): {note}' for note in clis.load(kind).notes.values())
     return lines
 
 
