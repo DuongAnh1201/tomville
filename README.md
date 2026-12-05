@@ -654,6 +654,8 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `send AGENT TEXT` | Prompt another agent and log who sent it (see [Who talks to whom](#who-talks-to-whom)). For agents to use instead of `herdr agent prompt` | `--wait`, `--timeout MS` (passed to herdr) |
 | `status` | Print the team and board once, then exit. Like `claude -p`: no app opens | `--json`, `--watch [SEC]` (reprint every N s), `--agent NAME` |
 | `doctor` | Check the setup and print fixes | `--json` |
+| `clis` | List packaged CLI profiles: approvals, feature count, start options, model flag and quit; final row covers any other kind | `--json` |
+| `clis show KIND` | Show the full built-in profile, value sources, resolved hook path and missing-feature reasons | `--json` |
 | `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
@@ -975,6 +977,8 @@ Every kind `tmv new` offers has its own file. Only Claude and Codex have hooks s
 | `amp` | none yet | (`ctrl+c`) | (`--model`) | no model option documented (leave the model empty); quits with Ctrl+C twice |
 
 Values in brackets are defaults, not confirmed for that CLI. A ville's `[clis.KIND]` (the setup answers for a kind without its own file) adds to this profile, but may set only `start_args` and `model_flag`: its start options come after the built-in ones and never replace them (Codex always keeps `--no-daemon`), and its model flag is used.
+
+Inspect the shipped profiles with `tmv clis` or `tmv clis show codex` (`--json` works for both). `show` marks values inherited from `default.toml`, names the built-in file it read and resolves hook paths using the current environment. Missing-feature reasons use the same wording as setup; a valid unknown kind shows the shared defaults alone. These commands read only the installed package: they do not copy a profile folder, load ville/user settings, write hooks or call herdr. They show built-ins before ville overrides; `tmv doctor` shows each configured agent's profile. Approval support requires a verified profile.
 
 Hook setup follows every distinct configured `[agents.NAME] kind` with a hooks file in its built-in profile, including workers and the secretary. Each shared file is written once. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`. Worker hooks log direct agent prompts in `messages.jsonl` with `via: hook`; Telegram hooks still verify lead ownership and ignore workers. A Codex-only team writes no Claude file. `--claude-settings` overrides only the Claude path, including for Claude workers.
 
