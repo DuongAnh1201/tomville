@@ -443,6 +443,8 @@ def new_command(args, project, *, start=True):
         telegram_setup(project, args)
     settings = load_settings(project, config=args.config)
     failed = ville.run_steps(project, settings, ville.STEPS, args.claude_settings or ville.claude_settings_path())
+    if answers.agent_specs:
+        print('Extra start options for an agent: `tmv setup cli AGENT`.')
     if start and answers.agent_specs and not args.yes and confirm('Start the team now?'):
         return max(int(failed > 0), team_command(args, project, settings, 'up'))
     elif start:

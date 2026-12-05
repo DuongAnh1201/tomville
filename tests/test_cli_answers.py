@@ -88,7 +88,7 @@ def test_unbalanced_quotes_are_asked_again(tmp_path: Path) -> None:
         return next(replies) if question.startswith('Extra start options') else default
 
     assert ville.cli_answers(ask, 'droid') == {'start_args': ['--x'], 'model_flag': ''}
-    assert ville.cli_answers(ask, 'codex') is None  # built-in file: nothing to ask
+    assert ville.cli_answers(scripted({}), 'codex') == {}  # built-in file: only empty options, nothing saved
 
 
 # --- the loader and tmv up's start command ------------------------------------------------------
@@ -159,9 +159,37 @@ def test_setup_cli_redoes_the_questions_for_an_agent(tmp_path: Path, monkeypatch
     assert cli.main(['-C', str(project), 'setup', 'cli', 'w1']) == 0
     assert '[clis.goose]' in capsys.readouterr().out
     assert load_settings(project).clis == {'goose': {'start_args': ['--sandbox'], 'model_flag': '--model'}}
-    with pytest.raises(SystemExit):  # claude: built-in file, a usage error
-        cli.main(['-C', str(project), 'setup', 'cli', 'boss'])
-    assert 'built-in CLI file' in capsys.readouterr().err
+    monkeypatch.setattr(cli, 'prompt', scripted({'Extra start options for claude': '--x'}))
+    assert cli.main(['-C', str(project), 'setup', 'cli', 'boss']) == 0  # a built-in kind gets its options too
+    assert load_settings(project).clis == {'goose': {'start_args': ['--sandbox'], 'model_flag': '--model'},
+                                           'claude': {'start_args': ['--x']}}
+
+
+def test_built_in_kind_asks_only_the_start_options(tmp_path: Path) -> None:
+    ask = scripted({'Extra start options for gemini': '--sandbox'})
+    answers = ville.cli_answers(ask, 'gemini')
+    assert answers == {'start_args': ['--sandbox']} and ask.asked == ['Extra start options for gemini? (empty = none)']
+
+
+def test_built_in_kind_is_shown_its_options_first(capsys: pytest.CaptureFixture[str]) -> None:
+    ville.cli_answers(scripted({'Extra start options for codex': '--x'}), 'codex')
+    assert 'built in: --no-daemon; yours are added after them' in capsys.readouterr().out
+
+
+def test_unconfirmed_model_flag_is_asked_for_a_built_in_kind(tmp_path: Path) -> None:
+    ask = scripted({'Extra start options for amp': '', 'Does amp take a model': 'yes'})
+    assert ville.cli_answers(ask, 'amp') == {'model_flag': '--model'}
+    assert any(q.startswith('Does amp take a model') for q in ask.asked)
+
+
+def test_redo_cli_codex_saves_and_then_removes_the_options(tmp_path: Path) -> None:
+    ville.write_ville(tmp_path, {'clis': {}})
+    ville.redo_cli(tmp_path, 'codex', scripted({'Extra start options for codex': '--x'}))
+    assert load_settings(tmp_path).clis == {'codex': {'start_args': ['--x']}}
+    assert clis.profile_for('codex', load_settings(tmp_path).clis).start_args == ('--no-daemon', '--x')
+    ville.redo_cli(tmp_path, 'codex', scripted({'Extra start options for codex': ''}))
+    assert load_settings(tmp_path).clis == {}
+    assert clis.profile_for('codex', {}).start_args == ('--no-daemon',)
 
 
 def test_interactive_setup_offers_the_cli_questions(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -184,3 +212,15 @@ def test_doctor_lists_each_agents_profile_and_features(tmp_path: Path) -> None:
     assert 'profile built-in;' in lines['CLI w2'] and 'off: Telegram denial notices' in lines['CLI w2']
     other = settings_from_data({'agents': {'x': {'kind': 'droid'}}})
     assert doctor.profile_checks(other)[0]['detail'].startswith('kind droid, profile none;')
+
+
+def test_tmv_new_prints_the_setup_cli_hint_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                                 capsys: pytest.CaptureFixture[str]) -> None:
+    import argparse
+    monkeypatch.setattr(cli, 'prompt', scripted({'Boss agent': 'boss', 'Worker agents': 'w1,w2', 'Add a secretary': 'no',
+                                                 'Board (': 'tasks-md', 'Kind of agent for w1': 'gemini',
+                                                 'Kind of agent for w2': 'codex'}))
+    monkeypatch.setattr(ville, 'run_steps', lambda *a, **k: 0)
+    args = argparse.Namespace(name='V', yes=False, config=None, claude_settings=None)
+    assert cli.new_command(args, tmp_path, start=False) == 0
+    assert capsys.readouterr().out.count('Extra start options for an agent: `tmv setup cli AGENT`.') == 1
