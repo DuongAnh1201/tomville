@@ -260,6 +260,7 @@ Optional, one bot per ville, lead + workers only for now. Design: `tomville-tele
 - [x] Office: 📱 envelope from the door to the target's desk, `📱 → tom:` reply bubble, ✅ / ❌ approval bubble, `📱 tom → codex1: …` in the Events panel (#59)
 - [x] Rules for agents when Telegram is on (`ville.rules_text`, AGENTS.md "For the lead") and the secretary sending its summaries to the chat, diffs with `tmv reply --diff` (#59)
 - [x] README "Phone (Telegram)" and the Commands table rows (#59)
+- [x] Install hooks for the configured Claude/Codex lead and report unsupported features (#149)
 
 **Check:** pair a real bot; text → the lead; `/codex1 …` → codex1; `/status` answers; another account is ignored; `tmv reply` arrives; the secretary's summary (with `--diff`) arrives; a blocked agent pings; with approvals on, ✅ approves the exact question and a changed question is refused; the office shows the 📱 walking in.
 

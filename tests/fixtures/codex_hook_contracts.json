@@ -1,0 +1,26 @@
+{
+  "provenance": "Synthetic offline payloads, not live captures. Checked against installed codex-cli 0.171.0 and openai/codex tag rust-v0.171.0: codex-rs/hooks/src/schema.rs, events/permission_request.rs, events/pre_tool_use.rs, events/stop.rs. PermissionRequest response shape matches Claude's behavior/message decision. No PermissionDenied event; request_user_input does not accept answers via rewritten input.",
+  "sources": [
+    "https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs",
+    "https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/events/permission_request.rs",
+    "https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs"
+  ],
+  "permission-request": {
+    "session_id": "fixture-codex-session", "turn_id": "fixture-turn", "agent_id": null,
+    "agent_type": null, "transcript_path": null, "cwd": "/fixture/project",
+    "hook_event_name": "PermissionRequest", "model": "fixture-model", "permission_mode": "default",
+    "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Add File: example.txt\n+example\n*** End Patch", "description": "Create example file"}
+  },
+  "pre-tool-use": {
+    "session_id": "fixture-codex-session", "turn_id": "fixture-turn", "agent_id": null,
+    "agent_type": null, "transcript_path": null, "cwd": "/fixture/project",
+    "hook_event_name": "PreToolUse", "model": "fixture-model", "permission_mode": "default",
+    "tool_name": "Bash", "tool_use_id": "fixture-call",
+    "tool_input": {"command": "herdr agent prompt worker 'Check the tests'"}
+  },
+  "stop": {
+    "session_id": "fixture-codex-session", "turn_id": "fixture-turn", "transcript_path": null,
+    "cwd": "/fixture/project", "hook_event_name": "Stop", "model": "fixture-model",
+    "permission_mode": "default", "stop_hook_active": false, "last_assistant_message": "Which check should I run next?"
+  }
+}

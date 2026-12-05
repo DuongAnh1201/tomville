@@ -1,8 +1,9 @@
 """Create and repair a ville: `tmv new` and `tmv setup`. No UI code here.
 
 A ville is `.tomville/ville.toml` in the project, plus three things set up around
-it: the GitHub board labels, the `tmv send` / `tmv task` rules in `CLAUDE.md` /
-`AGENTS.md`, and the Claude Code hook that logs direct `herdr agent prompt` calls.
+it: the GitHub board labels, the `tmv send` / `tmv task` rules in `AGENTS.md`
+(`CLAUDE.md` imports it when present), and hooks for the lead's CLI, including
+logging direct `herdr agent prompt` calls.
 Every step is safe to run again.
 """
 
@@ -12,7 +13,7 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -347,17 +348,22 @@ def claude_settings_path() -> Path:
     return Path(os.environ.get('CLAUDE_CONFIG_DIR', Path.home() / '.claude')).expanduser() / 'settings.json'
 
 
-def install_hook(path: Path) -> str:
-    """Install message logging and lead Telegram hooks, preserving other hooks."""
+def install_hook(path: Path, kind: str = 'claude') -> str:
+    """Install the supported hooks for this CLI, preserving other hooks and trust settings."""
+    if kind not in ('claude', 'codex'):
+        raise ValueError(f'no hook installer for lead kind {kind}')
     data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
     if not isinstance(data, dict) or not isinstance(data.get('hooks', {}), dict):
-        raise ValueError(f'{path} does not look like Claude Code settings')
+        raise ValueError(f'{path} does not look like {kind} hook settings')
     before = json.dumps(data, sort_keys=True)
     definitions = [('PreToolUse', 'Bash', HOOK_MARKER, HOOK_COMMAND, 10),
                    ('PreToolUse', 'AskUserQuestion', 'tmv hook ask-user-question', 'tmv hook ask-user-question', 660),
                    ('PermissionRequest', '*', 'tmv hook permission-request', 'tmv hook permission-request', 660),
                    ('PermissionDenied', '*', 'tmv hook permission-denied', 'tmv hook permission-denied', 10),
                    ('Stop', None, 'tmv hook stop', 'tmv hook stop', 10)]
+    if kind == 'codex':
+        definitions = [definition for definition in definitions if definition[0] in ('PermissionRequest', 'Stop')
+                       or definition[1] == 'Bash']
     owned = any(marker in before for _, _, marker, _, _ in definitions)
     for event, matcher, marker, command, timeout in definitions:
         entries = data.setdefault('hooks', {}).setdefault(event, [])
@@ -386,12 +392,40 @@ def install_hook(path: Path) -> str:
     return 'updated' if owned else 'added'
 
 
+def lead_kind(settings: OfficeSettings) -> str:
+    spec = settings.agents.get(settings.lead)
+    return spec.kind if spec else 'claude'  # legacy villes without agent specs used Claude hooks
+
+
+def codex_hooks_path() -> Path:
+    return Path(os.environ.get('CODEX_HOME', Path.home() / '.codex')).expanduser() / 'hooks.json'
+
+
+def hook_notices(settings: OfficeSettings) -> list[str]:
+    """Feature gaps, also printed by up without installing or changing user configuration."""
+    kind = lead_kind(settings)
+    if kind == 'claude':
+        return []
+    if kind == 'codex':
+        return [
+            'lead codex: Telegram denial notices are off (no PermissionDenied event)',
+            'lead codex: Telegram dialog answers are off (no compatible question-response hook); final-text questions use Stop',
+            'lead codex: review and trust the Tomville hooks in Codex /hooks; enable [features] hooks = true if disabled; config and trust are unchanged',
+        ]
+    return [f'lead {kind}: no hooks; {feature} unavailable' for feature in (
+        'Telegram approval routing', 'Telegram denial notices', 'Telegram dialog answers',
+        'Telegram final-text questions / finish hook', 'direct agent-prompt logging')]
+
+
 STEPS = ('labels', 'rules', 'hook')
 
 
-def run_steps(project: Path, settings, steps, claude_settings: Path, say: Callable[[str], None] = print) -> int:
+def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], claude_settings: Path,
+              say: Callable[[str], None] = print) -> int:
     """Run setup steps, one line each; returns how many failed. A failure doesn't stop the rest."""
     failed = 0
+    for notice in hook_notices(settings):
+        say(notice)
     for step in steps:
         try:
             if step == 'labels':
@@ -401,7 +435,10 @@ def run_steps(project: Path, settings, steps, claude_settings: Path, say: Callab
                 changed = install_rules(project, settings)
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))
             elif step == 'hook':
-                say(f'hook: {install_hook(claude_settings)} in {claude_settings}')
+                kind = lead_kind(settings)
+                if kind in ('claude', 'codex'):
+                    target = codex_hooks_path() if kind == 'codex' else claude_settings
+                    say(f'hook: {install_hook(target, kind)} in {target}')
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
             say(f'{step}: FAILED: {exc}')

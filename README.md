@@ -903,7 +903,7 @@ Rules for phase 1 that keep phase 3 easy:
 | --- | --- | --- |
 | `herdr agent list` output changes in a herdr update | Pets freeze or vanish | The event reader is one small file; test after `herdr update` |
 | Emoji width differs on the tablet font | Map tiles shift | Calibration screen; ASCII style |
-| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rule in `CLAUDE.md`/`AGENTS.md`; Claude hook logs it anyway; timing guess as fallback |
+| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rules in `AGENTS.md` (`CLAUDE.md` imports it); Claude hook logs it anyway; timing guess as fallback |
 | Battery drain under PRoot | Tablet gets warm | 10 fps default; auto 2 fps when idle; 5 fps saver |
 | herdr event stream drops or changes | Pets stop updating | Fall back to polling `herdr agent list`; raise `poll_seconds` to 2–3 (`--poll 3`) |
 | Repo stays private | Others cannot install it | Phase 2, step 7: make it public |
@@ -941,7 +941,13 @@ The hooks exchange requests and answers through private, ignored `.tomville/appr
 
 Other team shapes are not supported: setup stops before token entry; a running bot replies with the unsupported-shape message and sends no notifications or questions. Telegram can be set up again after switching back to lead + workers.
 
-Coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
+For a Claude lead, coverage follows Claude Code’s hook events: PermissionDenied observes auto-mode denials, not manual denials, deny rules or another PreToolUse hook’s block. Sandboxed network permission prompts do not emit PermissionRequest and still require an in-pane answer. The implementation uses the documented hook contracts, checked against installed Claude Code 2.1.305; tests use synthetic contract fixtures, not live captures. Live hook/UI validation belongs to the lead after Tom’s approval.
+
+Hook setup follows the configured lead's `[agents.NAME] kind`. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`.
+
+Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash logs direct agent prompts, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up print these gaps. Other lead kinds get explicit unavailable-feature notices and no hook installation.
+
+After Codex setup, review and trust the Tomville hooks in Codex `/hooks`; enable `[features] hooks = true` if disabled and restart the session as needed. Tomville leaves `config.toml` and hook trust hashes untouched. The legacy `tmv hook claude-pre-tool-use` entry point also handles Codex's compatible Bash payload; its name does not limit it to Claude. See the [Codex hook guide](https://learn.chatgpt.com/docs/hooks) for hook discovery and trust.
 
 
 Telegram polling and approval decisions run separately from slow herdr commands, notifications and request sends. Callback taps are acknowledged first; acknowledgement errors do not discard a still-pending answer. Request locks cover only local state changes, with a one-second lock deadline; a busy request is skipped by the scan and retried later. Slow lanes have bounded waits and one in-flight worker each, so an outstanding send cannot occupy the polling/decision workers. Bot API requests use 10-second I/O timeouts (30 for the 20-second long poll, 3 for callback acknowledgement), and Telegram-to-agent prompt subprocesses have a 10-second deadline. Request reads no longer rewrite unchanged queue files.

@@ -23,3 +23,10 @@ def reject_repo_ville(monkeypatch):
         return read_toml(path)
 
     monkeypatch.setattr(settings, 'read_toml', guarded_read_toml)
+
+
+@pytest.fixture(autouse=True)
+def isolate_hook_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Hook setup tests must never read or write the real Claude/Codex configuration."""
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / 'claude-config'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex-config'))
