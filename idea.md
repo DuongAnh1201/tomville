@@ -252,6 +252,18 @@ Anything else: the facts plus `herdr agent explain`. `tmv doctor` runs the same 
 
 **Shutdown (updated with Tom's approval, 2026-10-18, #49).** `tmv down` / `--office` closes only the recorded office tab and keeps every agent working. `tmv down --agents` lists configured agents with their statuses and asks once `Stop them? [y/N]` (`--yes` required non-interactively), then stops workers, secretary, lead and office in that order. It includes pre-existing ville agents: their panes remain at the shell; panes owned in `.tomville/team.json` close. The caller's own pane is kept, as are worktrees and agents outside the ville. `tmv down NAME` keeps the original single-owned-agent behavior. `NAME`, `--office` and `--agents` cannot be combined.
 
+## Agent colours and work categories (M20)
+
+**Decision 2026-12-05 (Tom; reworks #117; issues #181, #182, #183).** The UI2 work (#115–#121) comes in as **options** beside today's office. Nothing changes unless it is turned on.
+
+- **Statuses are not categories.** An agent's status is herdr's five values (`working`, `blocked`, `done`, `idle`, `unknown`), the same for every team shape; Tomville never invents one. A **work category** is the kind of work (planning, review, design…), and it belongs to the team. `idle` and `blocked` are never categories.
+- **Categories are data, not code.** A fixed list in the code would stop users adding their own kinds of work, and every new team shape would need a code change. So each team shape has a built-in scheme file (`src/tomville/categories/lead.toml`). A pipeline's stages are its categories, and future shapes bring their own file. `[categories.NAME]` in `ville.toml` adds a category or changes a built-in one. This is the same pattern as the CLI profiles. `unknown` is the only name built into the code.
+- **`core/models.py` stays unchanged.** An adapter (`core/categories.py`) wraps today's `Card` and `TimelineEvent` (`CategorizedCard`, `CategorizedEvent`) and the timeline store. Boards keep `category:` labels and the TASKS.md `category` column in a side table. Code that doesn't use categories never sees them.
+- **Where a category comes from, first match wins:** the task, then the agent's default (`[agents.NAME] work_category`), then a guess from the scheme's words in the event text, then `unknown`. Never from agent names.
+- **Off by default** (`work_categories = false`). Off means today's behaviour, and `events.jsonl` lines are unchanged. The log reader skips fields it doesn't know, so versions can share one log.
+- **Agent colour is the existing `[pets.NAME] color`**, not a new key. Agents without one get a fixed palette colour by name, so it stays the same when the team order changes. The pet keeps its **status** colour; names and office board cards take the agent's colour.
+- **Later, each an option needing Tom's go:** categories shown in the UI (#120), office rooms built from the category scheme instead of four fixed rooms (#115), and the workspace menu (#125).
+
 ## Docs app (M21)
 
 Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing commands, flags or version tags:
