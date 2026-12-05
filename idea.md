@@ -188,6 +188,8 @@ In the office: the sender's pet carries `✉` to the target's desk with a speech
 
 **Live-check correction 2026-12-04 (#155):** the #149 check found that a shared Codex daemon reuses the first pane's environment for later sessions and can overwrite herdr's session ownership. Tomville therefore starts every Codex agent with `--no-daemon`. Up pins the lead session; existing Codex processes must show the flag before their first pin is accepted, and repeated up cannot replace that pin with later SessionStart metadata. Codex approval/Stop hooks reject a missing or mismatched pin without a phone request. Legacy daemon sessions must restart in fresh panes before adoption; changing the launch default does not restart them. The live Check remains for the lead after Tom approves.
 
+**Hook verification 2026-12-04 (#161, approved in #157):** only built-in CLI files may set `verified`; it defaults to false and is refused in shared defaults or ville overrides. Claude/Codex keep their checked approval contracts. Unverified profiles may log prompts and emit notices/Stop, but cannot install or answer permission/dialog hooks. The lead's interactive record-only probe captures hook payloads and pane IDs, checks independent herdr metadata, and restores a private exact backup. Its report is evidence for a reviewed profile PR; it never enables verification automatically. Marked leftovers from a killed probe are cleaned on the next setup/probe.
+
 ## Look and feel
 
 - Retro game in a character grid, movement one cell at a time.

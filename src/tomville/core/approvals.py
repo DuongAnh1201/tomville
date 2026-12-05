@@ -113,10 +113,18 @@ def session_matches(project: Path, settings: OfficeSettings, payload: dict[str, 
             and isinstance(session, str) and session == pinned)
 
 
-def active(project, settings, data, now):
+def verified_lead(project: Path, settings: OfficeSettings) -> bool:
+    state = team.load_state(project)
+    spec = settings.agents.get(settings.lead)
+    kind = spec.kind if spec else state.get('lead_kind', 'claude')
+    return isinstance(kind, str) and clis.load(kind).verified
+
+
+def active(project: Path, settings: OfficeSettings, data: dict[str, object], now: float) -> bool:
     return (data['status'] == 'pending' and now < data['deadline']
             and data['lead'] == settings.lead and eligible(project, settings, data['pane'])
-            and (data['kind'] not in ('permission-request', 'ask-user-question') or settings.telegram['approvals']))
+            and (data['kind'] not in clis.ANSWER_HOOKS
+                 or (settings.telegram['approvals'] and verified_lead(project, settings))))
 
 
 def request_summary(kind: str, payload: dict[str, object]) -> str:
@@ -197,6 +205,8 @@ def hook(kind: str, stream: TextIO | None = None, *, out: TextIO | None = None,
             return 0
         project, settings = found
         if not session_matches(project, settings, payload, pane):
+            return 0
+        if kind in clis.ANSWER_HOOKS and not verified_lead(project, settings):
             return 0
         if kind == 'ask-user-question' and payload.get('tool_name') != 'AskUserQuestion':
             return 0
