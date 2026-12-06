@@ -475,10 +475,13 @@ class TomvilleApp(App):
     def _show_attention(self) -> None:
         items = self.attention_rules.ordered()
         self.world.set_attention(items)
+        self.query_one(AttentionPanel).set_items(items, team_missing=self.team_missing())
+
+    def team_missing(self) -> bool:
+        """Whether this office has a configured team but none of its agents is present."""
         configured = set(getattr(self.settings, 'agents', None) or {})
         running = {name for name, pet in self.world.pets.items() if not pet.leaving}
-        missing = bool(configured) and not configured.intersection(running) and not getattr(self.settings, 'demo', False)
-        self.query_one(AttentionPanel).set_items(items, team_missing=missing)
+        return bool(configured) and not configured.intersection(running) and not getattr(self.settings, 'demo', False)
 
     def _show_state(self) -> None:
         office = self.query_one(OfficeView)

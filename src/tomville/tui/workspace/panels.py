@@ -480,6 +480,7 @@ class AttentionPanel(SidebarTextScroll):
 
     def on_mount(self) -> None:
         self.border_title = "Needs Attention"
+        self.team_missing = False
         self.items: list[AttentionItem] = []
         self.selected = 0
         self.max_panel_height = 14
@@ -488,14 +489,15 @@ class AttentionPanel(SidebarTextScroll):
         self.rows: list[tuple[int, int]] = []
         self.render_items()
 
-    def set_items(self, items: list[AttentionItem]) -> None:
+    def set_items(self, items: list[AttentionItem], *, team_missing: bool = False) -> None:
         title = f"Needs Attention · {len(items)}"
-        wanted = min(self.max_panel_height, max(3, len(items) * 3 + 2))
+        wanted = min(self.max_panel_height, max(3, len(items) * 3 + 2 + int(team_missing)))
         resized = getattr(self.app, "sidebar_panel_heights", {}).get("attention")
         height = min(self.max_panel_height, resized) if resized else wanted
-        if (items == self.items and title == self.border_title and self.size.width == self._width
+        if (team_missing == self.team_missing and items == self.items and title == self.border_title and self.size.width == self._width
                 and self.region.height == height):
             return
+        self.team_missing = team_missing
         self.items = items
         self.selected = min(self.selected, max(0, len(items) - 1))
         self.border_title = title
@@ -568,10 +570,11 @@ class AttentionPanel(SidebarTextScroll):
 
     def render_items(self) -> None:
         self.rows = []
+        hint = "Team not running: run tmv up" if self.team_missing else ""
         if not self.items:
-            self.set_content("No actions required")
+            self.set_content(hint or "No actions required")
             return
-        text = Text()
+        text = Text(hint + "\n" if hint else "")
         for index, item in enumerate(self.items):
             reason = " ".join(item.reason.split())
             chosen = index == self.selected
@@ -580,7 +583,7 @@ class AttentionPanel(SidebarTextScroll):
             if item.task_id:
                 lines.append(f"  {item.task_id}")
             lines.append(f"  Enter: {'Open agent' if item.agent else 'Review task'}")
-            start = sum(end - begin + 1 for begin, end in self.rows)
+            start = int(bool(hint)) + sum(end - begin + 1 for begin, end in self.rows)
             self.rows.append((start, start + len(lines) - 1))
             for number, line in enumerate(lines):
                 text.append(line, style=style if number == 0 else "dim")

@@ -13,6 +13,9 @@ from tomville.core import team
 from tomville.core.models import Agent, AgentAppeared, AgentLeft, Status
 from tomville.core.settings import AgentSpec, OfficeSettings, load_settings, write_config_value
 from tomville.tui import app as office
+from tomville.tui.workspace import WorkspaceApp
+from tomville.tui.workspace.panels import AttentionPanel as WorkspaceAttention
+from textual.widgets import Static
 
 
 @pytest.fixture
@@ -133,12 +136,14 @@ def test_invalid_autostart_refused(project: Path, value: str) -> None:
         write_config_value(project / '.tomville/ville.toml', 'team.autostart', value)
 
 
-def test_attention_hint_follows_configured_agents(project: Path) -> None:
+@pytest.mark.parametrize('ui', ['classic', 'workspace'])
+def test_attention_hint_follows_configured_agents(project: Path, ui: str) -> None:
     async def run() -> None:
-        app = office.TomvilleApp(project=project, settings=load_settings(project), live=False)
+        app_type = WorkspaceApp if ui == 'workspace' else office.TomvilleApp
+        app = app_type(project=project, settings=load_settings(project), live=False)
         async with app.run_test() as pilot:
             await pilot.pause()
-            panel = app.query_one(office.AttentionPanel)
+            panel = app.query_one(WorkspaceAttention).query_one('#panel-content', Static) if ui == 'workspace' else app.query_one(office.AttentionPanel)
             assert 'Team not running: run tmv up' in str(panel.render())
             app.handle_event(AgentAppeared(Agent('other', 'claude', Status.IDLE, 'other-pane')))
             assert 'Team not running' in str(panel.render())
