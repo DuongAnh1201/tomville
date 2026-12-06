@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import time
+from time import sleep as _sleep
 
 from tomville import __version__
 from tomville.core.board.base import BoardUnavailable
@@ -374,7 +374,7 @@ def config_command(args):
     return 0
 
 
-def status_command(args, project, settings):
+def status_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
     from tomville.core.status import snapshot, format_status
 
     if args.watch is not None and not 0 < args.watch < float('inf'):
@@ -385,7 +385,7 @@ def status_command(args, project, settings):
         output(data, args, format_status(data, settings))
         if args.watch is None:
             return int(bool(data['errors']))
-        time.sleep(args.watch)
+        _sleep(args.watch)
 
 
 def task_command(args, project, settings):
