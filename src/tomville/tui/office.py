@@ -55,6 +55,7 @@ class OfficeView(Widget):
         self._next: tuple[float, tuple[object, ...], Overlays] | None = None  # overlays worked out ahead of a render
         self._last_refresh_at = 0.0
         self._render_seconds_ema = 0.0
+        self.last_render_seconds = 0.0
 
     def agent_colors(self) -> dict[str, str]:
         """Each agent's colour, by name (M20): the same whatever the team order."""
@@ -121,22 +122,33 @@ class OfficeView(Widget):
             if y:
                 out.append("\n")
             if y not in overlays:
-                out.append(row)
+                out.append(self._floor_row(office, y))
                 continue
-            cells: list[tuple[str, str]] = [(ch, "") for ch in row]
+            cells = self._floor_cells(office, y)
             for x, s, style in overlays[y]:
                 for ch in s:
                     if 0 <= x < len(cells):
-                        cells[x] = (ch, style)
+                        cells[x] = (ch, self._paint(style, cells[x][1]))
                     x += 1
                     if cell_len(ch) == 2 and 0 <= x < len(cells):
-                        cells[x] = ("", style)  # the second half of a wide character
+                        cells[x] = ("", cells[x - 1][1])  # the second half of a wide character
                         x += 1
             for ch, style in cells:
                 out.append(ch, style or None)
-        spent = perf_counter() - started
+        self.last_render_seconds = spent = perf_counter() - started
         self._render_seconds_ema = spent if self._render_seconds_ema == 0 else self._render_seconds_ema * .75 + spent * .25
         return out
+
+    # Hooks for an office with a styled floor (the workspace UI); here the floor is plain text.
+    def _floor_row(self, office: OfficeMap, y: int) -> Text | str:
+        return office.rows[y]
+
+    def _floor_cells(self, office: OfficeMap, y: int) -> list[tuple[str, str]]:
+        return [(ch, "") for ch in office.rows[y]]
+
+    def _paint(self, style: str, under: str) -> str:
+        """The style of a cell drawn over the floor cell styled `under`."""
+        return style
 
     def _overlays(self) -> Overlays:
         """Everything drawn over the map, by row; later items win."""

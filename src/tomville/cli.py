@@ -16,7 +16,7 @@ from tomville.core.events import EventReader
 from tomville.core.settings import OfficeSettings, config_path, load_settings, read_toml, write_config_value
 
 
-def common_options(parser):
+def common_options(parser: argparse.ArgumentParser) -> None:
     # Suppressed defaults let options appear before or after any subcommand.
     parser.add_argument('-C', '--project', type=Path, default=argparse.SUPPRESS, metavar='DIR')
     parser.add_argument('--config', type=Path, default=argparse.SUPPRESS, help='settings TOML file')
@@ -34,6 +34,9 @@ def common_options(parser):
     parser.add_argument('--board-check', type=float, default=argparse.SUPPRESS, metavar='SEC', help='GitHub interval (minimum 10)')
     parser.add_argument('--poll', type=float, default=argparse.SUPPRESS, metavar='SEC')
     parser.add_argument('--layout', choices=('auto', 'landscape', 'portrait'), default=argparse.SUPPRESS)
+    parser.add_argument('--ui', choices=('classic', 'workspace'), default=argparse.SUPPRESS,
+                        help='office UI for this run: classic (default) or workspace; '
+                             'the saved choice is `tmv config set ui workspace`, used at the next start')
     parser.add_argument('--team', choices=('lead', 'pipeline'), default=argparse.SUPPRESS)
     parser.add_argument('--demo', action='store_true', default=argparse.SUPPRESS, help='fake agents and tasks, no network or herdr')
     parser.add_argument('--still', action='store_true', default=argparse.SUPPRESS, help='jump directly to target positions')
@@ -345,7 +348,7 @@ def clis_command(args: argparse.Namespace) -> int:
         output(rows, args, cli_info.format_table(rows))
     return 0
 
-def config_command(args):
+def config_command(args: argparse.Namespace) -> int:
     path = config_path(args.config)
     watch_root = None
     if getattr(args, 'key', None) == 'board.watch' and args.config is None:
@@ -364,7 +367,8 @@ def config_command(args):
         if watch_root is not None:
             from tomville.core.ville import install_rules
             install_rules(watch_root, load_settings(watch_root))
-        output({'key': args.key, 'value': value}, args, f'{args.key} = {value}')
+        note = ' (the office switches at its next start)' if args.key == 'ui' else ''
+        output({'key': args.key, 'value': value}, args, f'{args.key} = {value}{note}')
     else:
         data = read_toml(path)
         try:
@@ -605,14 +609,14 @@ def main(argv: list[str] | None = None) -> int:
         if not project.is_dir():
             raise ValueError(f'project directory does not exist: {project}')
         keys = {'source': 'board', 'check_seconds': 'board_check', 'poll_seconds': 'poll', 'pets': 'pet'}
-        settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still')})
+        settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
         if args.verbose:
             print(f'Project: {project} · Settings: {config_path(args.config)}', file=sys.stderr)
         if args.command == 'watch':
             from tomville.core import watch
             from tomville.core.messages import repo_root
             root = repo_root(project)
-            settings = load_settings(root, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still')})
+            settings = load_settings(root, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
             changes = watch.run(root, settings, limit=args.limit)
             output(changes, args, '\n'.join(watch.format_change(change) for change in changes))
             return 0
@@ -683,7 +687,10 @@ def main(argv: list[str] | None = None) -> int:
                 and sys.stdin.isatty() and sys.stdout.isatty()
                 and offer_new(args, project, settings)):
             settings = load_settings(project, config=args.config)
-        from tomville.tui.app import TomvilleApp
+        if settings.ui == 'workspace':
+            from tomville.tui.workspace import WorkspaceApp as TomvilleApp
+        else:
+            from tomville.tui.app import TomvilleApp
         previous_no_color = os.environ.get('NO_COLOR')
         if args.no_color:
             os.environ['NO_COLOR'] = '1'

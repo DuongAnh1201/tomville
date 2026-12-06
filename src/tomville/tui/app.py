@@ -13,7 +13,7 @@ from rich.text import Text
 from tomville.core import docs
 from tomville.core.categories import CategoryScheme, CategorizedEvent, CategorizedTimeline, categorize
 from tomville.core.events import EventReader
-from tomville.core.models import AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event
+from tomville.core.models import Agent, AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Card, Column, Event, TimelineEvent
 from tomville.core.settings import ReaderSettings, load_settings
 from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
 
@@ -202,25 +202,27 @@ class TomvilleApp(App):
         self.set_interval(3600, self.timeline.maintain)
         records = self.timeline.read()
         self.attention_rules.restore(records)
-        timeline = self.query_one(TimelinePanel)
-        for record in records:
-            timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
-        if not records:
-            timeline.write("Office open. Waiting for agents…")
+        self._show_history(records)
         self._show_attention()
         self._start_timer()
-        if getattr(self.settings, 'theme', 'night') == 'game-boy':
-            self.theme = 'textual-light'
-        elif getattr(self.settings, 'theme', 'night') == 'green-screen':
-            self.theme = 'textual-ansi'
+        self.apply_theme()
         if getattr(self.settings, 'demo', False):
-            from tomville.core.status import demo_data
-            agents, cards = demo_data()
+            agents, cards = self.demo_data()
             self.reader.update_agents(agents)
             self.reader.cards = {card.id: card for card in cards}
             self.load_snapshot(agents, cards)
         if self.live:
             self.run_worker(self.reader.run(self.handle_event), name="live-data")
+
+    def demo_data(self) -> tuple[list[Agent], list[Card]]:
+        from tomville.core.status import demo_data
+        return demo_data()
+
+    def apply_theme(self) -> None:
+        if getattr(self.settings, 'theme', 'night') == 'game-boy':
+            self.theme = 'textual-light'
+        elif getattr(self.settings, 'theme', 'night') == 'green-screen':
+            self.theme = 'textual-ansi'
 
     def _start_timer(self) -> None:
         if self._frame_timer is not None:
@@ -367,6 +369,13 @@ class TomvilleApp(App):
             message = event.message
         else:
             return
+        self._write_timeline(self._record(event))
+        self.world.apply(event)
+        self._show_attention()
+        self._show_state()
+
+    def _record(self, event: Event) -> list[Text]:
+        """Log one event (and what it resolves) to the timeline and Attention; its timeline lines."""
         record = normalize(event, self.reader.agents, getattr(self.reader.settings, "source", "github"))
         categorized = None
         if self.categorized_timeline is not None:
@@ -378,8 +387,8 @@ class TomvilleApp(App):
         else:
             self.timeline.append(record)
         resolved = self.attention_rules.apply(record)
-        timeline = self.query_one(TimelinePanel)
-        timeline.write(Text(f"{record.time.astimezone():%H:%M:%S} {record.message}"))
+        category = categorized.category if categorized is not None else None
+        lines = [self._timeline_line(record, category)]
         if resolved and record.type.value != "resolved":
             for item in resolved:
                 resolution = resolution_record(item, record)
@@ -388,10 +397,22 @@ class TomvilleApp(App):
                 else:
                     self.timeline.append(resolution)
                 self.attention_rules.apply(resolution)
-                timeline.write(Text(f"{resolution.time.astimezone():%H:%M:%S} {resolution.message}"))
-        self.world.apply(event)
-        self._show_attention()
-        self._show_state()
+                lines.append(self._timeline_line(resolution, category))
+        return lines
+
+    def _timeline_line(self, record: TimelineEvent, category: str | None = None) -> Text:
+        return Text(f"{record.time.astimezone():%H:%M:%S} {record.message}")
+
+    def _write_timeline(self, lines: list[Text]) -> None:
+        timeline = self.query_one(TimelinePanel)
+        for line in lines:
+            timeline.write(line)
+
+    def _show_history(self, records: list[TimelineEvent]) -> None:
+        """The timeline as the office opens."""
+        self._write_timeline([self._timeline_line(record) for record in records])
+        if not records:
+            self.query_one(TimelinePanel).write("Office open. Waiting for agents…")
 
     def _show_attention(self) -> None:
         items = self.attention_rules.ordered()
