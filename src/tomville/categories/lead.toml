@@ -1,0 +1,32 @@
+# Work vocabulary adapted from #117; statuses are not categories.
+[planning]
+label = "Planning"
+words = ["planning", "plan", "todo"]
+
+[development]
+label = "Development"
+words = ["development", "implement", "coding", "fix", "fixed", "fixing", "doing"]
+
+[research]
+label = "Research"
+words = ["research"]
+
+[review]
+label = "Review"
+words = ["review", "reviewing", "changes requested", "approved"]
+
+[testing]
+label = "Testing"
+words = ["testing", "test", "tests"]
+
+[documentation]
+label = "Documentation"
+words = ["documentation", "document", "docs", "doc"]
+
+[deployment]
+label = "Deployment"
+words = ["deployment", "deploy"]
+
+[coordination]
+label = "Coordination"
+words = ["coordination", "message", "telegram"]

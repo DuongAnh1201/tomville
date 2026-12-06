@@ -1,4 +1,6 @@
 """Settings needed by the M2 data reader; CLI values override TOML and env."""
+from __future__ import annotations
+
 from dataclasses import dataclass
 import os
 from pathlib import Path
@@ -39,8 +41,11 @@ class AgentSpec:
     branch: str = ''  # worktree branch; empty: the agent's name
     role: str = ''
     email: str = ''  # secretary: the only address it sends to
+    work_category: str | None = None
 
-    def __post_init__(self):
+    def __post_init__(self) -> None:
+        if self.work_category is not None and not isinstance(self.work_category, str):
+            raise ValueError(f'agents.{self.name}.work_category must be text')
         for key in ('kind', 'model', 'branch', 'role', 'email'):
             if not isinstance(getattr(self, key), str):
                 raise ValueError(f'agents.{self.name}.{key} must be text')
@@ -56,10 +61,10 @@ class AgentSpec:
         return self.branch or self.name
 
 
-def agent_specs(table):
+def agent_specs(table: dict[str, object]) -> dict[str, AgentSpec]:
     if not isinstance(table, dict) or any(not isinstance(v, dict) for v in table.values()):
         raise ValueError('agents must contain one table per agent')
-    known = {'kind', 'model', 'place', 'branch', 'role', 'email'}
+    known = {'kind', 'model', 'place', 'branch', 'role', 'email', 'work_category'}
     for name, spec in table.items():
         if unknown := set(spec) - known:
             raise ValueError(f'agents.{name}: unknown key {sorted(unknown)[0]}')
@@ -99,6 +104,8 @@ class OfficeSettings(ReaderSettings):
     pets: dict = None
     demo: bool = False
     still: bool = False
+    work_categories: bool = False
+    categories: dict[str, dict[str, object]] | None = None
     agents: dict = None  # name -> AgentSpec, in ville order
     clis: dict = None  # kind -> the ville's [clis.KIND] answers (start_args, model_flag), checked
     telegram: dict = None
@@ -127,6 +134,16 @@ class OfficeSettings(ReaderSettings):
         if not isinstance(self.pets, dict) or any(not isinstance(v, dict) or not isinstance(v.get('sprite', ''), str) for v in self.pets.values()):
             raise ValueError('pets must contain tables with sprite names')
 
+        from tomville.core.categories import CategoryScheme
+        if not isinstance(self.work_categories, bool):
+            raise ValueError('work_categories must be a boolean')
+        self.categories = {} if self.categories is None else self.categories
+        scheme = CategoryScheme.load(self)
+        for name, spec in self.agents.items():
+            if spec.work_category is not None and spec.work_category not in scheme.names():
+                raise ValueError(f'agents.{name}.work_category "{spec.work_category}" is not a category; choose from '
+                                 + ', '.join(scheme.names()))
+
 
 def config_path(config=None):
     return Path(config or os.environ.get('TOMVILLE_CONFIG', Path.home() / '.config/tomville/settings.toml')).expanduser()
@@ -148,8 +165,8 @@ def merge_settings(base, updates):
     return base
 
 
-def settings_from_data(data: dict) -> OfficeSettings:
-    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis'):
+def settings_from_data(data: dict[str, object]) -> OfficeSettings:
+    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis', 'categories'):
         if not isinstance(data.get(key, {}), dict):
             raise ValueError(f'{key} must be a TOML table')
     board = data.get('board', {})
@@ -176,11 +193,12 @@ def settings_from_data(data: dict) -> OfficeSettings:
         layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
+        work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
         docs_roots=tuple(roots), docs_keep=keep, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), clis=data.get('clis', {}), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
     )
 
 
-def load_settings(project, *, config=None, **overrides):
+def load_settings(project: Path, *, config: Path | None = None, **overrides: object) -> OfficeSettings:
     # Project settings are the ville's defaults; env and CLI always win.
     user_data = read_toml(config_path(config))
     telegram_settings(user_data.get('telegram', {}))  # reject secrets even in a masked table
@@ -189,7 +207,7 @@ def load_settings(project, *, config=None, **overrides):
     data['telegram'] = project_data.get('telegram', {})  # links belong to this ville only
     paths = {'source': 'board.source', 'repo': 'board.repo', 'check_seconds': 'board.check_seconds', 'poll_seconds': 'poll_seconds', 'team': 'team.shape', 'lead': 'team.lead'}
     env_names = {'source': 'BOARD', 'check_seconds': 'BOARD_CHECK', 'poll_seconds': 'POLL'}
-    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still'):
+    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still', 'work_categories'):
         value = os.environ.get('TOMVILLE_' + env_names.get(key, key.upper()))
         if overrides.get(key) is not None:
             value = overrides[key]
@@ -197,7 +215,7 @@ def load_settings(project, *, config=None, **overrides):
             continue
         if key == 'fps':
             value = int(value)
-        if key in ('demo', 'still') and isinstance(value, str):
+        if key in ('demo', 'still', 'work_categories') and isinstance(value, str):
             if value.lower() not in ('true', 'false', '1', '0'):
                 raise ValueError(f'{key} must be true or false')
             value = value.lower() in ('true', '1')
@@ -221,10 +239,10 @@ def set_key(data, key, value):
     data[parts[-1]] = value
 
 
-def write_config_value(path, key, text):
+def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions'}
+    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

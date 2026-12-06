@@ -1,4 +1,8 @@
 """GitHub Issues board, with a separate conditional cache for each API page."""
+from __future__ import annotations
+
+from pathlib import Path
+
 import json
 import re
 import subprocess
@@ -23,10 +27,11 @@ def cards_from_issues(issues):
 class GitHubBoard:
     name = 'github'
 
-    def __init__(self, project, repo=''):
+    def __init__(self, project: Path, repo: str = '') -> None:
         self.project = project
         self.repo = repo
         self.pages = {}
+        self.categories: dict[str, str] = {}
 
     def _run(self, args):
         result = subprocess.run(args, cwd=self.project, capture_output=True, text=True, timeout=20)
@@ -34,12 +39,13 @@ class GitHubBoard:
             raise subprocess.CalledProcessError(result.returncode, args, result.stdout, result.stderr)
         return result.stdout
 
-    def fetch(self):
+    def fetch(self) -> list[Card]:
         try:
             if not self.repo:
                 self.repo = self._run(['gh', 'repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner']).strip()
             endpoint = f'repos/{self.repo}/issues?state=all&per_page=100'
             cards = []
+            categories: dict[str, str] = {}
             while endpoint:
                 cached = self.pages.get(endpoint)
                 args = ['gh', 'api', '--include', endpoint]
@@ -54,12 +60,18 @@ class GitHubBoard:
                     headers = dict(line.split(':', 1) for line in head.splitlines()[1:] if ':' in line)
                     headers = {k.lower(): v.strip() for k, v in headers.items()}
                     link = re.search(r'<https://api.github.com/([^>]+)>; rel="next"', headers.get('link', ''))
-                    page = (headers.get('etag'), cards_from_issues(json.loads(body)), link[1] if link else '')
+                    issues = json.loads(body)
+                    values = {f"#{issue['number']}": label['name'].removeprefix('category:')
+                              for issue in issues if 'pull_request' not in issue
+                              for label in reversed(issue.get('labels', [])) if label['name'].startswith('category:')}
+                    page = (headers.get('etag'), cards_from_issues(issues), link[1] if link else '', values)
                     self.pages[endpoint] = page
                 else:
                     raise ValueError(f'Unexpected HTTP status {status}')
                 cards.extend(page[1])
+                categories.update(page[3])
                 endpoint = page[2]
+            self.categories = categories
             return cards
         except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, IndexError) as exc:
             raise BoardUnavailable(str(exc)) from exc

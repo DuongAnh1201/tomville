@@ -121,7 +121,8 @@ class TimelineStore:
                     data['time'] = datetime.fromisoformat(data['time'])
                     data['type'] = TimelineType(data['type'])
                     data['severity'] = Severity(data.get('severity', 'info'))
-                    records.append(TimelineEvent(**data))
+                    records.append(TimelineEvent(**{key: value for key, value in data.items()
+                                                    if key in TimelineEvent.__dataclass_fields__}))
                 except (ValueError, TypeError, KeyError):
                     continue
         return records
