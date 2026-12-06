@@ -222,7 +222,7 @@ class TomvilleApp(App):
         if getattr(self.settings, 'theme', 'night') == 'game-boy':
             self.theme = 'textual-light'
         elif getattr(self.settings, 'theme', 'night') == 'green-screen':
-            self.theme = 'textual-ansi'
+            self.theme = 'ansi-dark'  # Textual 8 has no 'textual-ansi' (#206)
 
     def _start_timer(self) -> None:
         if self._frame_timer is not None:

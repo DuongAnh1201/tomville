@@ -1,11 +1,13 @@
 import asyncio
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 from textual.pilot import Pilot
 
 from tomville import __version__
 from tomville.cli import main
+from tomville.core.settings import OfficeSettings
 from tomville.tui.app import TomvilleApp
 from tomville.tui.office import OfficeView
 
@@ -273,5 +275,19 @@ def test_layout_resize_and_forced_orientation(tmp_path):
             app.settings.layout = 'landscape'
             await pilot.resize_terminal(50, 70)
             assert not app.query_one('#main').has_class('portrait')
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize(('theme', 'textual_theme'), [('night', 'textual-dark'), ('game-boy', 'textual-light'),
+                                                       ('green-screen', 'ansi-dark')])
+def test_every_theme_opens_the_office(tmp_path: Path, theme: str, textual_theme: str) -> None:
+    """#206: green-screen asked Textual 8 for 'textual-ansi', which it does not have, and crashed."""
+    async def run() -> None:
+        app = TomvilleApp(project=tmp_path, settings=OfficeSettings(demo=True, theme=theme), live=False)
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+            assert app.theme == textual_theme and app.is_running
+            assert 'Window too small' not in app.query_one(OfficeView).render().plain
 
     asyncio.run(run())
