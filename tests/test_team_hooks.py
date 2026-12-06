@@ -51,7 +51,7 @@ def test_mixed_setup_writes_each_file_once_and_repeats_unchanged(
     assert calls == targets
     before = [path.read_bytes() for path in targets]
     assert all(f'hook: added in {path}' in first for path in targets)
-    assert 'worker codex1 (codex):' in first and '/hooks' in first
+    assert 'codex (codex1, second):' in first and '/hooks' in first
     assert 'denial notices are off' not in first and 'dialog answers are off' not in first
     calls.clear()
     assert main(['setup', '--yes', '-C', str(project)]) == 0
@@ -154,3 +154,15 @@ def test_distinct_profiles_sharing_file_are_written_once(
     lines.clear()
     assert ville.install_team_hooks(settings, shared, lines.append) == 0
     assert lines == [f'hook: unchanged in {shared}'] and shared.read_bytes() == before
+
+
+@pytest.mark.parametrize('lead', ['claude', 'codex'])
+def test_setup_note_once_per_kind_names_all_users(project: Path, lead: str) -> None:
+    settings = configure(project, lead=lead)
+    lines = ville.hook_notices(settings)
+    notes = [line for line in lines if 'review and trust' in line]
+    names = 'boss, codex1, second' if lead == 'codex' else 'codex1, second'
+    note = ville.clis.load('codex').notes['setup']
+    assert notes == [f'codex ({names}): {note}']
+    missing = [f'lead codex: {reason}' for reason in ville.clis.load('codex').missing.values()]
+    assert [line for line in lines if line not in notes] == (missing if lead == 'codex' else [])

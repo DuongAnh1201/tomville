@@ -5,6 +5,8 @@
 # No model_flag: the manual documents no model option (https://ampcode.com/manual); --model, the
 # default, may not work, so leave the model empty for amp. No quit_command: quitting is a key
 # chord, "Ctrl+C Ctrl+C quits." (https://ampcode.com/docs/cli/keybindings), not a typed command.
+# model_unconfirmed: setup asks about the model flag for amp (#171).
+model_unconfirmed = true   # the manual (https://ampcode.com/manual) documents no model option
 
 # No hooks yet: approvals for this CLI come later, through the hook probe (#161).
 [missing]

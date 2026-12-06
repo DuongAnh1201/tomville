@@ -185,36 +185,46 @@ def _model(ask: Ask, agent: str, default: str = '') -> str:
 
 
 def _cli(ask: Ask, a: Answers, kind: str, model: str) -> None:
-    """Ask once per kind; a kind with its own built-in CLI file needs no answers."""
-    if kind not in a.clis and (answers := cli_answers(ask, kind)) is not None:
-        a.clis[kind] = answers
+    """Ask once per kind without a built-in CLI file; a built-in kind needs no answers in `tmv new`."""
+    if kind not in clis.known_kinds() and kind not in a.clis:
+        a.clis[kind] = cli_answers(ask, kind)
     if model and kind in a.clis and not a.clis[kind]['model_flag']:
         print(f'  {kind} takes no --model, so the model {model} is not passed to it')
 
 
-def cli_answers(ask: Ask, kind: str) -> dict[str, object] | None:
-    """The questions that make a `[clis.KIND]` profile for a kind without a built-in file (None for one with).
+def cli_answers(ask: Ask, kind: str) -> dict[str, object]:
+    """The `[clis.KIND]` answers for any kind: extra start options, and the model flag for a kind without
+    a built-in file or whose built-in file does not confirm it (`model_unconfirmed`, #171).
 
-    Only start options and the model flag: hooks come only from Tomville's built-in, checked files."""
-    if kind in clis.known_kinds():
-        return None
+    Built-in start options are shown first and the answer is added after them. An empty answer leaves no
+    `start_args` (the built-in ones stay); with nothing left the result is {}."""
+    built_in = clis.load(kind) if kind in clis.known_kinds() else None
+    if built_in:
+        print(f"  built in: {shlex.join(built_in.start_args) or 'none'}; yours are added after them")
     while True:
         try:
             args = shlex.split(ask(f'Extra start options for {kind}? (empty = none)', '').strip())
             break
         except ValueError:
             print('  type the options as on a command line, with matching quotes')
-    takes = ask(f'Does {kind} take a model with --model? (yes/no)', 'no').strip().lower().startswith('y')
-    return clis.check_user(kind, {'start_args': args, 'model_flag': '--model' if takes else ''})
+    answers: dict[str, object] = {'start_args': args} if args or built_in is None else {}
+    if built_in is None or built_in.model_unconfirmed:
+        takes = ask(f'Does {kind} take a model with --model? (yes/no)', 'no').strip().lower().startswith('y')
+        answers['model_flag'] = '--model' if takes else ''
+    return clis.check_user(kind, answers) if answers else {}
 
 
 def redo_cli(project: Path, kind: str, ask: Ask) -> Path:
     """`tmv setup`: ask a kind's CLI questions again and save them as `[clis.KIND]` in ville.toml."""
     answers = cli_answers(ask, kind)
-    if answers is None:
-        raise ValueError(f'{kind} has a built-in CLI file in Tomville; there is nothing to answer')
     data = read_toml(ville_path(project))
-    data.setdefault('clis', {})[kind] = answers
+    table = data.setdefault('clis', {})
+    if answers:
+        table[kind] = answers
+    else:
+        table.pop(kind, None)
+    if not table:
+        data.pop('clis')
     return write_ville(project, data)
 
 
@@ -514,7 +524,14 @@ def hook_notices(settings: OfficeSettings) -> list[str]:
         if not profile.verified:
             lines.extend(f'{label}: {clis.FEATURES[hook]} unavailable (hooks not verified; run tmv setup probe {kind})'
                          for hook in clis.ANSWER_HOOKS if hook in used and hook in profile.events)
-        lines.extend(f'{label}: {note}' for note in profile.notes.values())
+    agents_by_kind: dict[str, list[str]] = {}
+    for name, spec in settings.agents.items():
+        agents_by_kind.setdefault(spec.kind, []).append(name)
+    if not agents_by_kind:
+        kind = lead_kind(settings)
+        agents_by_kind[kind] = [settings.lead or kind]
+    for kind, names in agents_by_kind.items():
+        lines.extend(f'{kind} ({", ".join(names)}): {note}' for note in clis.load(kind).notes.values())
     return lines
 
 

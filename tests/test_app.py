@@ -1,7 +1,9 @@
 import asyncio
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import pytest
+from textual.pilot import Pilot
 from textual.widgets import Button
 
 from tomville import __version__
@@ -454,6 +456,15 @@ def test_portrait_layout(tmp_path):
     assert asyncio.run(run())
 
 
+async def wait_until(pilot: Pilot, check: Callable[[], bool], timeout: float = 5.0) -> None:
+    """Pause until `check()` is true: live panels redraw after a background poll, at their own pace (#170)."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
+    while not check():
+        assert loop.time() < deadline, 'timed out waiting for the panel to redraw'
+        await pilot.pause(.02)
+
+
 def test_live_panels_with_offline_sources(tmp_path, monkeypatch):
     from dataclasses import replace
     from tomville.core import events
@@ -472,25 +483,20 @@ def test_live_panels_with_offline_sources(tmp_path, monkeypatch):
         path.write_text('| id | title | status | agent |\n| T1 | [red]literal | doing | codex1 |\n')
         app = TomvilleApp(project=tmp_path, settings=ReaderSettings(source='tasks-md', poll_seconds=.02))
         async with app.run_test(size=(140, 40)) as pilot:
-            await pilot.pause(.15)
-            assert 'codex1' in str(app.query_one(TeamPanel).query_one('#panel-content').render())
+            def team() -> str:
+                return str(app.query_one(TeamPanel).render())
+
+            def board() -> str:
+                return str(app.query_one(BoardPanel).query_one('Static').render())
+
+            await wait_until(pilot, lambda: 'codex1' in team())
             app.action_board_mode()
-            await pilot.pause()
-            assert '[red]literal' in str(app.query_one(BoardPanel).query_one('Static').render())
+            await wait_until(pilot, lambda: '[red]literal' in board())
             current[:] = [replace(agent, status=Status.BLOCKED)]
-            await pilot.pause(.1)
-            assert 'blocked' in str(app.query_one(TeamPanel).query_one('#panel-content').render())
+            await wait_until(pilot, lambda: 'blocked' in team())
             path.unlink()
-            # Board polling and Textual refreshes run on separate schedules;
-            # wait for the visible offline state instead of assuming one fixed
-            # 100ms delay is sufficient on every CI runner.
-            for _ in range(20):
-                board_text = str(app.query_one(BoardPanel).query_one('Static').render())
-                if 'offline since' in board_text:
-                    break
-                await pilot.pause(.05)
-            assert 'offline since' in board_text
-            assert 'T1' in str(app.query_one(BoardPanel).query_one('Static').render())
+            await wait_until(pilot, lambda: 'offline since' in board())
+            assert 'T1' in board()  # the last known cards stay, under the offline line
             await pilot.press('g')
             assert app.reader.settings.check_seconds == 120
             assert app.query_one(EventsPanel).lines

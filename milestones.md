@@ -266,6 +266,7 @@ Optional, one bot per ville, lead + workers only for now. Design: `tomville-tele
 - [x] Install hooks for every configured agent kind once per file; keep Telegram lead-only and report only relevant per-agent gaps (#160; offline scratch Check passed, live Check pending)
 - [x] Gate approval/dialog hooks on built-in profile verification and add the lead-only record-only probe with backup/restoration and killed-probe cleanup (#161; offline fixtures and scratch CLI Check passed, live Check pending)
 - [x] Read-only `tmv clis` / `clis show KIND` with JSON, inherited-value sources, resolved hook paths and packaged profile discovery (#164; checkout and installed-wheel Checks passed for all 11 kinds)
+- [x] Print shared CLI setup notes once per kind with all agent names; retain per-agent feature gaps (#167; isolated scratch setup Check passed)
 - [x] Setup answers build each agent's CLI profile: kinds without a built-in file are asked for start options and `--model`, saved as `[clis.KIND]` (no hooks allowed there); `tmv setup cli AGENT` redoes them; `tmv doctor` lists each agent's profile source and features (#159; live start pending)
 - [x] A CLI file for every kind `tmv new` offers (gemini, cursor, opencode, copilot, pi, amp, grok, qwen, kimi): documented basics only, each value with its source, no hooks, `[missing]` reasons for `tmv setup` / `tmv up` (#163; live quit/model check pending)
 
@@ -305,6 +306,16 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 
 **Done:** 2026-12-01 · PR #113.
 
+## M20 · Agent colours and work categories
+
+The UI2 work (#115, #116, #120), reworked by Tom on 2026-12-05 from #117. Everything in M20 is an **option** beside today's office: nothing changes unless it is turned on. Agent statuses stay herdr's five; a work category is the kind of work, and it belongs to the team. Categories are data: a built-in scheme per team shape, plus `[categories.NAME]` in the ville. An adapter connects them to today's types; `core/models.py` is unchanged. Decisions: [idea.md](idea.md#agent-colours-and-work-categories-m20).
+
+- [ ] Work categories as data: built-in schemes per team shape (pipeline stages are categories), `[categories.NAME]` and `[agents.NAME] work_category`, the adapter (`core/categories.py`), `work_categories` switch off by default, `tmv doctor` line (#181, codex1)
+- [ ] Agent colours from `[pets.NAME] color`, palette fallback by name, on name labels and office board cards; pets keep their status colours (#182, claude2)
+- [ ] Later, each as an option and each needing Tom's go: categories shown in the office, sidebar and board (#120); office rooms built from the category scheme (#115); the workspace menu (from #125)
+
+**Check:** with `work_categories` off, Tomville behaves and logs exactly as before (`events.jsonl` unchanged). With it on, a ville with `[categories.design]` and an agent with `work_category = "design"` logs design work in the timeline, and a pipeline ville's stages are its categories. Names and board cards use each agent's colour, stable across restarts and team order; a blocked pet still shows red.
+
 ## M21 · Docs app
 
 Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `tmv doc` with no subcommand, run in a terminal, opens it: choose a place (Team notes or Project docs), list, open, create, edit, search, move, delete and restore docs. It shows only docs (`.md`), formatted, never code or raw Markdown. The subcommands stay for agents and scripts, and the app uses the same `core/docs.py` code, so merges, conflicts, the change log and the team's notices keep working. Project docs are saved as drafts the lead turns into a PR; nothing is written to `main`. Plan: #126 (approved by Tom 2026-12-04).
@@ -327,6 +338,7 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-05: M20 Agent colours and work categories added at Tom's decision (#183), reworking #117: categories as data (built-in schemes per team shape, `[categories]` in the ville) through an adapter, `core/models.py` unchanged, `work_categories` off by default; agent colours from `[pets.NAME] color`. Issues #181 (codex1), #182 (claude2). M13's "per-agent colours" starts here. The rest of the UI2 work (#115, #120, #121, #125) comes later as options, after Tom's go.
 - 2026-12-04: M21 Docs app done, accepted by Tom (#153). Not released to PyPI yet at Tom's request; install from GitHub for the app.
 - 2026-12-04: M21 Docs app added at Tom's approval (#126): `tmv doc` with no subcommand opens a menu-driven Docs app; subcommands stay for agents; Project-doc edits become drafts for a PR. Issues #127–#132. M20 is taken by the open UI2 work (#115, #116, #120).
 - 2026-12-01: M19 Phase 1 added from `PhatLocal/12-01-2026_ideas.txt` and Tom's event-to-resolution workflow (#112). Filterable timeline, configurable alerts, replay, and metrics stay in later phases.
