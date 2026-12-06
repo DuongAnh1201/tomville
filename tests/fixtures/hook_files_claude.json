@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "d=$(cat); case \"$d\" in *\"agent prompt\"*) printf %s \"$d\" | tmv hook claude-pre-tool-use;; esac; exit 0",
+            "command": "tmv hook claude-pre-tool-use",
             "timeout": 10
           }
         ],

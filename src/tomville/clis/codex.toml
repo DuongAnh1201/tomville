@@ -16,6 +16,7 @@ process_name = "codex"            # the process herdr shows for this CLI
 isolation_flag = "--no-daemon"    # a manually started lead must show it before its session is pinned
 
 [events]
+# Legacy feature key: refuses direct prompts; never logs them.
 prompt-log = { event = "PreToolUse", matcher = "Bash" }
 permission-request = { event = "PermissionRequest", matcher = "*" }
 stop = { event = "Stop" }

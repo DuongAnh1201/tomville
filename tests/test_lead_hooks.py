@@ -81,7 +81,7 @@ def test_other_kind_warns_and_installs_nothing(project: Path, capsys: pytest.Cap
     configure(project, 'goose')  # no built-in file: the generic reasons
     assert main(['setup', '--yes', '-C', str(project)]) == 0
     text = capsys.readouterr().out
-    for feature in ('approval routing', 'denial notices', 'dialog answers', 'final-text questions', 'agent-prompt logging'):
+    for feature in ('approval routing', 'denial notices', 'dialog answers', 'final-text questions', 'refuse direct prompts'):
         assert any('lead goose: no hooks' in line and feature in line for line in text.splitlines())
     assert not ville.claude_settings_path().exists() and not ville.codex_hooks_path().exists()
 
@@ -158,19 +158,14 @@ def test_codex_permission_round_trip(project: Path, behavior: str, tool_input: s
     assert set(decision) <= {'behavior', 'message'}  # Codex rejects Claude's optional permission mutation fields
 
 
-def test_codex_pre_tool_use_logs_same_payload(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_codex_pre_tool_use_denies_same_payload(project: Path) -> None:
     configure(project, 'codex')
     payload = copy.deepcopy(CONTRACTS['pre-tool-use'])
     payload['cwd'] = str(project)
-
-    def sender() -> str:
-        return 'boss'
-
-    monkeypatch.setattr(messages, 'sender_name', sender)
-    assert messages.claude_hook(io.StringIO(json.dumps(payload))) == 0
-    found = messages.LogFollower(messages.log_path(project)).read_new()
-    assert len(found) == 1 and found[0].sender == 'boss' and found[0].to == 'worker'
-    assert found[0].text == 'Check the tests'
+    out = io.StringIO()
+    assert messages.claude_hook(io.StringIO(json.dumps(payload)), out=out, kind='codex') == 0
+    assert json.loads(out.getvalue()) == CONTRACTS['pre-tool-use-deny']
+    assert not messages.log_path(project).exists()
 
 
 @pytest.mark.parametrize('text', ['Which check should I run next?', None])

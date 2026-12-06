@@ -90,7 +90,7 @@ def test_unknown_worker_only_reports_logging_gap(project: Path) -> None:
     settings = configure(project, worker='unknown-fixture-cli')
     lines = ville.hook_notices(settings)
     assert len(lines) == 2
-    assert all('agent-prompt logging' in line and 'no hooks' in line for line in lines)
+    assert all('refuse direct prompts' in line and 'no hooks' in line for line in lines)
     settings.telegram['enabled'] = False
     assert ville.hook_notices(settings) == lines
 
@@ -113,20 +113,14 @@ def test_mixed_worker_permission_request_is_silent(
     assert not list((project / approvals.DIRECTORY).glob('*.json'))
 
 
-def test_worker_direct_prompt_is_logged(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_worker_direct_prompt_is_refused(project: Path) -> None:
     configure(project)
-
-    def sender() -> str:
-        return 'codex1'
-
-    monkeypatch.setattr(messages, 'sender_name', sender)
     payload = {'cwd': str(project), 'tool_name': 'Bash',
                'tool_input': {'command': 'herdr agent prompt boss "Check the tests"'}}
-    assert messages.claude_hook(io.StringIO(json.dumps(payload))) == 0
-    records = messages.LogFollower(messages.log_path(project)).read_new()
-    assert len(records) == 1
-    assert records[0].sender == 'codex1' and records[0].to == 'boss'
-    assert records[0].via == 'hook' and records[0].text == 'Check the tests'
+    out = io.StringIO()
+    assert messages.claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'] == 'deny'
+    assert not messages.log_path(project).exists()
 
 
 def test_distinct_profiles_sharing_file_are_written_once(

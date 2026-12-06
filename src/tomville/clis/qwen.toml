@@ -11,4 +11,4 @@ permission-request = "Telegram approvals not checked yet for qwen (hook probe: #
 permission-denied = "Telegram denial notices not checked yet for qwen (hook probe: #161)"
 ask-user-question = "Telegram dialog answers not checked yet for qwen (hook probe: #161)"
 stop = "Telegram final-text questions not checked yet for qwen (hook probe: #161)"
-prompt-log = "direct agent-prompt logging not checked yet for qwen (hook probe: #161)"
+prompt-log = "refuse direct prompts not checked yet for qwen (hook probe: #161)"

@@ -35,11 +35,12 @@ FEATURES = {
     'permission-denied': 'Telegram denial notices',
     'ask-user-question': 'Telegram dialog answers',
     'stop': 'Telegram final-text questions / finish hook',
-    'prompt-log': 'direct agent-prompt logging',
+    'prompt-log': 'refuse direct prompts',
 }
 # Hook answer formats approvals.py can write; a new one needs code there first.
 ANSWER_FORMATS = ('claude-json',)
 ANSWER_HOOKS = ('permission-request', 'ask-user-question')
+VERIFIED_HOOKS = (*ANSWER_HOOKS, 'prompt-log')
 # How a hook proves it runs for the lead: its pane alone, or its pane and the pinned session.
 OWNER_CHECKS = ('pane', 'session')
 DEFAULT = 'default'
