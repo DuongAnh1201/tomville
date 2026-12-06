@@ -854,3 +854,46 @@ def test_pane_checkout_keeps_lead_branch(
     assert (path / 'unfinished.txt').read_text() == 'keep worker changes'
     assert git('branch', '--show-current') == 'lead'
     assert all(args[args.index('--cwd') + 1] == str(path) for args in splits)
+
+
+@pytest.mark.parametrize('location', ['external', 'main'])
+def test_pane_reuses_branch_already_checked_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str) -> None:
+    project = tmp_path / 'project'
+    project.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(['git', *args], cwd=project, text=True, capture_output=True, check=True).stdout.strip()
+
+    git('init', '-b', 'lead')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'initial')
+    existing = tmp_path / 'old checkout' if location == 'external' else project
+    if location == 'external':
+        git('worktree', 'add', str(existing), '-b', 'feature')
+    else:
+        git('switch', '-c', 'feature')
+    before_branch = git('branch', '--show-current')
+    before_worktrees = git('worktree', 'list', '--porcelain')
+    (existing / 'unfinished.txt').write_text('keep existing work')
+    calls: list[list[str]] = []
+    splits: list[tuple[str, ...]] = []
+    original = team.run_command
+
+    def run(args: list[str], project: Path, **kwargs: object) -> str:
+        calls.append(args)
+        return original(args, project, **kwargs)
+
+    def recorded_split(project: Path, *args: str, timeout: int = 30) -> dict[str, object]:
+        splits.append(args)
+        return recorded('herdr_pane_split.json')['result']
+
+    monkeypatch.setattr(team, 'run_command', run)
+    monkeypatch.setattr(team, 'herdr', recorded_split)
+    for _ in range(2):
+        team.make_place(project, AgentSpec('worker', 'codex', place='pane', branch='feature'), 'lead-pane')
+    assert all(args[args.index('--cwd') + 1] == str(existing) for args in splits)
+    assert not any(args[:3] == ['git', 'worktree', 'add'] for args in calls)
+    assert not team.worktree_path(project, 'worker').exists()
+    assert git('branch', '--show-current') == before_branch
+    assert git('worktree', 'list', '--porcelain') == before_worktrees
+    assert (existing / 'unfinished.txt').read_text() == 'keep existing work'

@@ -512,7 +512,7 @@ A kind without its own file in `src/tomville/clis/` gets two more questions, onc
 | `here` | The pane you are in (the lead only) |
 | `worktree` | A git worktree on its own branch at `.tomville/worktrees/<agent>`, in a new tab (default for workers). An existing checkout of the branch is reopened at its current path |
 | `tab` | A new tab in the project folder |
-| `pane` | A split of the current pane, with its own git worktree at `.tomville/worktrees/<agent>` |
+| `pane` | A split of the current pane, using an existing checkout of its branch when available; otherwise a git worktree at `.tomville/worktrees/<agent>` |
 
 Both worktree places keep their checkouts when `tmv down --agents` stops the team. The lead stays in the main checkout. Existing worktrees are never moved or deleted.
 

@@ -169,24 +169,29 @@ def worktree_path(project: Path, name: str) -> Path:
     return project / '.tomville' / 'worktrees' / name
 
 
+def branch_worktree(project: Path, branch: str) -> Path | None:
+    """Find an already checked-out branch without moving its checkout."""
+    listing = run_command(['git', 'worktree', 'list', '--porcelain'], project)
+    for block in listing.split('\n\n'):
+        if f'branch refs/heads/{branch}' in block.splitlines():
+            return next(Path(line[9:]) for line in block.splitlines() if line.startswith('worktree '))
+    return None
+
+
 def make_place(project: Path, spec: AgentSpec, lead_pane: str | None,
                previous_pane: str | None = None) -> dict[str, str | None]:
     if spec.place == 'worktree':
-        listing = run_command(['git', 'worktree', 'list', '--porcelain'], project)
-        existing = None
-        for block in listing.split('\n\n'):
-            if f'branch refs/heads/{spec.worktree_branch}' in block.splitlines():
-                existing = next(line[9:] for line in block.splitlines() if line.startswith('worktree '))
+        existing = branch_worktree(project, spec.worktree_branch)
         path = worktree_path(project, spec.name)
         if not existing:
             path.parent.mkdir(parents=True, exist_ok=True)
-        args = (['worktree', 'open', '--path', existing] if existing else
+        args = (['worktree', 'open', '--path', str(existing)] if existing else
                 ['worktree', 'create', '--branch', spec.worktree_branch, '--path', str(path)])
         result = herdr(project, *args, '--cwd', str(project), '--label', spec.name, '--no-focus')
     elif spec.place == 'pane':
         if not lead_pane:
             raise ValueError('cannot split a pane before the lead is available')
-        path = worktree_path(project, spec.name)
+        path = branch_worktree(project, spec.worktree_branch) or worktree_path(project, spec.name)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             branch = spec.worktree_branch
