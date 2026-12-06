@@ -111,7 +111,12 @@ class EventReader:
             return []
         events = [BoardOnline()] if self.offline_since else []
         self.offline_since = None
-        events.extend(CardChanged(c, self.cards[c.id].column if c.id in self.cards else None) for c in cards.values() if c != self.cards.get(c.id))
+        events.extend(
+            CardChanged(card, self.cards[card.id].column if card.id in self.cards else None)
+            for card in cards.values()
+            if card.id not in self.cards
+            or replace(self.cards[card.id], work_category=card.work_category) != card
+        )
         events.extend(CardRemoved(key) for key in self.cards.keys() - cards.keys())
         self.cards = cards
         return events

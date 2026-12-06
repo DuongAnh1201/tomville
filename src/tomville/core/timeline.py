@@ -181,7 +181,15 @@ class TimelineStore:
                     data['time'] = datetime.fromisoformat(data['time'])
                     data['type'] = TimelineType(data['type'])
                     data['severity'] = Severity(data.get('severity', 'info'))
-                    data['work_category'] = WorkCategory(data.get('work_category', 'unknown'))
+                    data = {key: value for key, value in data.items()
+                            if key in TimelineEvent.__dataclass_fields__}
+                    try:
+                        data['work_category'] = WorkCategory(data.get('work_category', 'unknown'))
+                    except (ValueError, TypeError):
+                        # CategorizedTimeline may persist categories supplied by
+                        # a custom scheme; keep the shared TimelineEvent model
+                        # closed while allowing its reader to ignore that value.
+                        data['work_category'] = WorkCategory.UNKNOWN
                     records.append(TimelineEvent(**data))
                 except (ValueError, TypeError, KeyError):
                     continue

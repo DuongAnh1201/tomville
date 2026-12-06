@@ -10,10 +10,11 @@ from datetime import datetime
 from rich.cells import cell_len
 from rich.text import Text
 
+from tomville.core.categories import CategoryScheme, CategorizedEvent, CategorizedTimeline, categorize
 from tomville.core.events import EventReader
 from tomville.core.models import Agent, AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, Card, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Column, Event, Severity, Status, TimelineEvent, TimelineType, WorkCategory
-from tomville.core.presentation import agent_color_map
-from tomville.core.settings import load_settings
+from tomville.core.presentation import agent_color_map, parse_work_category
+from tomville.core.settings import ReaderSettings, load_settings
 from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
 
 from textual.app import App, ComposeResult
@@ -1122,7 +1123,7 @@ class AttentionPanel(SidebarTextScroll):
 TimelinePanel = EventsPanel
 
 
-def timeline_line(record, colors: dict[str, str]) -> Text:
+def timeline_line(record, colors: dict[str, str], category: str | None = None) -> Text:
     """Render an activity entry with identity and category on separate spans."""
     text = Text(f"{record.time.astimezone():%H:%M:%S} ")
     message = record.message
@@ -1134,7 +1135,7 @@ def timeline_line(record, colors: dict[str, str]) -> Text:
         text.append(message[position + len(agent):])
     else:
         text.append(message)
-    text.append(f"  ·  {record.work_category.value}", style="dim")
+    text.append(f"  ·  {category or record.work_category.value}", style="dim")
     return text
 
 
@@ -1222,7 +1223,7 @@ class TomvilleApp(App):
         self,
         project: Path | None = None,
         ville: str = "Tomville",
-        settings=None,
+        settings: ReaderSettings | None = None,
         live: bool = True,
         lead: str | None = None,
         fps: int | None = None,
@@ -1236,6 +1237,8 @@ class TomvilleApp(App):
         self.reader = EventReader(self.project, self.settings)
         self.reader.snapshot = self.load_snapshot
         self.timeline = TimelineStore(self.project)
+        self.category_scheme = CategoryScheme.load(self.settings) if getattr(self.settings, 'work_categories', False) else None
+        self.categorized_timeline = CategorizedTimeline(self.timeline) if getattr(self.settings, 'work_categories', False) else None
         self.attention_rules = AttentionRules()
         self.live = live
         self.world = make_world(self.settings, lead)
@@ -1307,11 +1310,18 @@ class TomvilleApp(App):
         self.screen_change_signal.subscribe(self, self._handle_screen_change)
         self._apply_layout(self.size.width, self.size.height)
         self._focus_panel(0)
-        records = self.timeline.read()
+        categorized_records = self.categorized_timeline.read() if self.categorized_timeline else None
+        records = ([item.event for item in categorized_records]
+                   if categorized_records is not None else self.timeline.read())
         for record in records:
             self._apply_attention_record(record)
         timeline = self.query_one(TimelinePanel)
-        timeline.set_entries([timeline_line(record, self.world.agent_colors) for record in records[-6:]])
+        visible_records = categorized_records[-6:] if categorized_records is not None else records[-6:]
+        timeline.set_entries([
+            timeline_line(item.event, self.world.agent_colors, item.category)
+            if categorized_records is not None else timeline_line(item, self.world.agent_colors)
+            for item in visible_records
+        ])
         if not records:
             timeline.set_entries([Text("Office open. Waiting for agents…")])
         self._show_attention()
@@ -2038,11 +2048,12 @@ class TomvilleApp(App):
             for name, pet in self.world.pets.items()
             if pet.work_category is not WorkCategory.UNKNOWN
         }
+        normalize_options = {"agent_categories": agent_categories} if agent_categories else {}
         record = normalize(
             event,
             self._agents_by_name(),
             getattr(self.reader.settings, "source", "github"),
-            agent_categories=agent_categories,
+            **normalize_options,
         )
         event_sequence = (
             event.state_change_seq if isinstance(event, AgentStatusChanged) else None
@@ -2055,15 +2066,41 @@ class TomvilleApp(App):
         else:
             self._source_event_sequence = max(self._source_event_sequence, source_sequence)
         record = replace(record, source_event_sequence=source_sequence)
-        self.timeline.append(record)
+        categorized = None
+        if self.categorized_timeline is not None:
+            categorized = categorize(
+                record,
+                event,
+                self.category_scheme,
+                getattr(self.reader.board, "categories", {}),
+                {
+                    name: spec.work_category
+                    for name, spec in self.reader.settings.agents.items()
+                    if spec.work_category is not None
+                },
+            )
+            self.categorized_timeline.append(categorized)
+        else:
+            self.timeline.append(record)
         resolved = self._apply_attention_record(record)
-        lines = [timeline_line(record, self.world.agent_colors)]
+        lines = [timeline_line(
+            record, self.world.agent_colors,
+            categorized.category if categorized is not None else None,
+        )]
         if resolved and record.type is not TimelineType.RESOLVED:
             for item in resolved:
                 resolution = resolution_record(item, record)
-                self.timeline.append(resolution)
+                if categorized is not None:
+                    self.categorized_timeline.append(
+                        CategorizedEvent(resolution, categorized.category, categorized.inferred),
+                    )
+                else:
+                    self.timeline.append(resolution)
                 self._apply_attention_record(resolution)
-                lines.append(timeline_line(resolution, self.world.agent_colors))
+                lines.append(timeline_line(
+                    resolution, self.world.agent_colors,
+                    categorized.category if categorized is not None else None,
+                ))
         return lines
 
     def _set_agent_state(
@@ -2135,7 +2172,6 @@ class TomvilleApp(App):
         if record.needs_user_action or record.type in ACTIONABLE_TIMELINE_TYPES | ATTENTION_RESOLUTION_TYPES:
             return self.attention_rules.apply(record)
         return []
-
     def _show_attention(self) -> None:
         agents = self._agents_by_name()
         cards_by_agent: dict[str, list] = {}
@@ -2308,8 +2344,8 @@ class TomvilleApp(App):
             if name in names and name not in configured_colors
         })
         categories = {
-            name: spec.work_category
+            name: category
             for name, spec in configured.items()
-            if getattr(spec, "work_category", None) is not None
+            if (category := parse_work_category(getattr(spec, "work_category", None))) is not None
         }
         self.world.set_agent_presentation(agent_color_map(names, configured_colors), categories)

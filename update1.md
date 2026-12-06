@@ -561,7 +561,7 @@ All required commands passed:
 ```text
 PYTHONPATH="$PWD/src" uv run pytest tests/test_app.py         48 passed
 PYTHONPATH="$PWD/src" uv run pytest tests/test_office_sizes.py 38 passed
-PYTHONPATH="$PWD/src" uv run pytest                          922 passed
+PYTHONPATH="$PWD/src" uv run pytest                          954 passed
 git diff --check                                             passed
 ```
 
@@ -623,4 +623,4 @@ Status: completed assigned app/UI slice; no tests run in this pass per lead inst
 
 ### Codex integration
 
-Status: complete. Carried optional herdr `state_change_seq` from snapshots and live status events into `Agent` and `AgentStatusChanged`; `tests/test_events.py` documents the sequence contract. Completed the per-column Task Summary preview and overflow action integration, updated the app coverage, and ran all required Phase 6 commands successfully. `git diff --check` is clean. No files were staged or committed.
+Status: complete. Carried optional herdr `state_change_seq` from snapshots and live status events into `Agent` and `AgentStatusChanged`; `tests/test_events.py` documents the sequence contract. Completed the per-column Task Summary preview and overflow action integration, reconciled the latest `main` category-scheme adapters with the UI's fixed work-category presentation, updated the app/category coverage, and ran all required Phase 6 commands successfully (954 full-suite tests). `git diff --check` is clean. Changes are committed and pushed on `m20-ui2-presentation` for PR #125.
