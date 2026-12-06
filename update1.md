@@ -561,7 +561,7 @@ All required commands passed:
 ```text
 PYTHONPATH="$PWD/src" uv run pytest tests/test_app.py         48 passed
 PYTHONPATH="$PWD/src" uv run pytest tests/test_office_sizes.py 38 passed
-PYTHONPATH="$PWD/src" uv run pytest                          915 passed
+PYTHONPATH="$PWD/src" uv run pytest                          922 passed
 git diff --check                                             passed
 ```
 

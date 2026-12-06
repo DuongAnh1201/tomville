@@ -484,7 +484,7 @@ def test_live_panels_with_offline_sources(tmp_path, monkeypatch):
         app = TomvilleApp(project=tmp_path, settings=ReaderSettings(source='tasks-md', poll_seconds=.02))
         async with app.run_test(size=(140, 40)) as pilot:
             def team() -> str:
-                return str(app.query_one(TeamPanel).render())
+                return str(app.query_one(TeamPanel).query_one('#panel-content').render())
 
             def board() -> str:
                 return str(app.query_one(BoardPanel).query_one('Static').render())
