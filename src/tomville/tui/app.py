@@ -26,6 +26,8 @@ from textual.events import Resize
 from textual.widgets import Footer, Header, RichLog, Static
 
 from tomville.core.sprites import Sprites
+from tomville.core.shapes import LeadShape, TeamShape
+from tomville.core.shapes.rooms import RoomsShape
 from tomville.core.world import World
 from tomville.tui.chooser import UiChooser, UiSwitch
 from tomville.tui.office import OfficeView
@@ -203,6 +205,7 @@ class TomvilleApp(App):
             self.world = make_world(self.settings, lead)
             self.sprites = sprites or Sprites.from_settings(self.settings)
             self.fps = fps if fps is not None else getattr(self.settings, "fps", DEFAULT_FPS)
+        self.world.set_shape(self.office_shape(self.world))  # after a switch: this UI's office
         self.reader.snapshot = self.load_snapshot
         self._sidebar_visible: bool | None = None  # None follows available space
         self._frame_timer = None
@@ -244,6 +247,10 @@ class TomvilleApp(App):
             self.load_snapshot(agents, cards)
         if self.live:
             self.run_worker(self.reader.run(self.handle_event), name="live-data")
+
+    def office_shape(self, world: World) -> TeamShape:
+        """The classic office draws a lead team as today's office, never as four rooms."""
+        return LeadShape() if isinstance(world.shape, RoomsShape) else world.shape
 
     def office_state(self) -> OfficeState:
         """This office's data, for the UI that takes over."""

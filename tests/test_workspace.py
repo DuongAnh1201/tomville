@@ -394,9 +394,9 @@ def test_office_board_cards_and_overflow_can_be_clicked(tmp_path: Path) -> None:
             await pilot.pause()
             office = app.office()
             layout = office.board()
-            # The classic board is 5 rows: column titles, one card and the overflow row.
-            assert [cell.kind for cell in layout.cells] == ['card', 'overflow']
-            assert layout.cells[-1].title == '+3 more' and layout.cells[-1].overflow_count == 3
+            # The Planning room's board (#211): column titles, two cards and the overflow row.
+            assert [cell.kind for cell in layout.cells] == ['card', 'card', 'overflow']
+            assert layout.cells[-1].title == '+2 more' and layout.cells[-1].overflow_count == 2
             drawn = office.render().plain.splitlines()
             first = layout.cells[0].rect
             assert drawn[first.y][first.x:first.x + 2] == 'T1'
