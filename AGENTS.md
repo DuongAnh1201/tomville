@@ -107,6 +107,11 @@ GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board
 
 - Stay inside your issue's milestone. Shared types (`src/tomville/core/models.py`) and plug-in interfaces change only through the lead: if you need a change, say so in your PR.
 - Found a bug or idea outside your issue? Open an issue (`gh issue create --label bug` or `--label idea`) instead of fixing it now.
+- **Never commit Tomville's local files.** They are generated per machine and git-ignored (Tom's decision, 2026-12-05):
+  - `.tomville/` state: events, messages, locks, team, watch, approvals, probe recordings, doc versions and drafts;
+  - `notes/`, including the generated timeline history in `notes/timeline/`.
+
+  Never force-add them (`git add -f`). Before you commit, run `git status`. If one of these files shows as untracked, it's missing from `.gitignore`: add the rule in your PR (or tell the lead), and don't commit the file.
 
 ## Your queue
 
