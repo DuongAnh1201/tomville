@@ -319,7 +319,8 @@ The UI2 work (#115, #116, #120), reworked by Tom on 2026-12-05 from #117. Everyt
 - [x] Agent colours from `[pets.NAME] color`, palette fallback by name, on name labels and office board cards; pets keep their status colours (#182, claude2)
 - [x] The workspace UI as an option (from #125): `ui = "classic"|"workspace"`, `--ui`; menu, options, help and stats screens, modes, resizable sidebars, portrait overlay, board previews with click targets, agent labels; the herdr status order and redraw fixes for both UIs (#202, claude2)
 - [x] The Office UI chooser: `u` in both UIs (and *Office UI* in the workspace menu), arrows and Enter switch live with the agents, board, timeline and Needs Attention carried over; the choice is saved as `ui` in the user settings, and a bad saved value opens classic with a notice (#210, claude2)
-- [ ] Later, each as an option and each needing Tom's go: categories shown in the office, sidebar and board (#120); office rooms built from the category scheme (#115, the four rooms of #202)
+- [x] The four-room office in the Workspace UI (#115, from #125): Planning, Dev Floor, Review and Library for a lead team, at every office size in landscape and portrait; a working agent goes to the room of its work category (`core/categories.py`), or of its card's column with `work_categories` off; the classic office and a pipeline's belt are unchanged (#211, claude2)
+- [ ] Later, each as an option and each needing Tom's go: categories shown in the office, sidebar and board (#120)
 
 **Check:** with `work_categories` off, Tomville behaves and logs exactly as before (`events.jsonl` unchanged). With it on, a ville with `[categories.design]` and an agent with `work_category = "design"` logs design work in the timeline, and a pipeline ville's stages are its categories. Names and board cards use each agent's colour, stable across restarts and team order; a blocked pet still shows red.
 

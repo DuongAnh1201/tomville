@@ -74,7 +74,8 @@ class WorkspaceOfficeView(OfficeView):
             grid: list[int] = []
             if y % GRID_SPACING_Y == 0:
                 for x in range(GRID_SPACING_X, len(cells) - 1, GRID_SPACING_X):
-                    if cells[x] == " " and not (board and board.contains(x, y)):
+                    # empty floor only: never the gap in a title such as "DEV FLOOR"
+                    if cells[x - 1:x + 2] == [" ", " ", " "] and not (board and board.contains(x, y)):
                         cells[x] = "·"
                         grid.append(x)
             text = Text("".join(cells), style=self._floor_style(), no_wrap=True, overflow="crop")
