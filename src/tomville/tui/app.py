@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 import subprocess
 import time
 import webbrowser
+from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime
 from rich.text import Text
@@ -25,6 +27,7 @@ from textual.widgets import Footer, Header, RichLog, Static
 
 from tomville.core.sprites import Sprites
 from tomville.core.world import World
+from tomville.tui.chooser import UiChooser, UiSwitch
 from tomville.tui.office import OfficeView
 
 # Terminal cells are roughly twice as tall as they are wide.
@@ -132,6 +135,20 @@ def make_world(settings, lead: str | None = None) -> World:
     return World(lead=configured or "claude", still=still)
 
 
+@dataclass
+class OfficeState:
+    """What carries over when the office switches UI (#210): the live data and the pets."""
+
+    reader: EventReader
+    world: World
+    timeline: TimelineStore
+    category_scheme: CategoryScheme | None
+    categorized_timeline: CategorizedTimeline | None
+    attention_rules: AttentionRules
+    sprites: Sprites
+    fps: int
+
+
 class TomvilleApp(App):
     CSS = """
     #main { layout: horizontal; }
@@ -143,6 +160,7 @@ class TomvilleApp(App):
 
     BINDINGS = [
         Binding("t", "toggle_sidebar", "Sidebar"),
+        Binding("u", "choose_ui", "UI"),  # early, so a narrow footer still shows it (#210)
         Binding("g", "board_interval", "Board interval"),
         Binding("up", "attention_previous", "Previous attention", show=False),
         Binding("down", "attention_next", "Next attention", show=False),
@@ -162,22 +180,30 @@ class TomvilleApp(App):
         lead: str | None = None,
         fps: int | None = None,
         sprites: Sprites | None = None,
+        state: OfficeState | None = None,
     ) -> None:
         super().__init__()
         self.project = (project or Path.cwd()).resolve()
         self.ville = ville
         self.settings = settings or load_settings(self.project)
         self.ville = getattr(self.settings, 'name', '') or ville
-        self.reader = EventReader(self.project, self.settings)
-        self.reader.snapshot = self.load_snapshot
-        self.timeline = TimelineStore(self.project, **(getattr(self.settings, 'timeline', None) or {}))
-        self.category_scheme = CategoryScheme.load(self.settings) if getattr(self.settings, 'work_categories', False) else None
-        self.categorized_timeline = CategorizedTimeline(self.timeline) if getattr(self.settings, 'work_categories', False) else None
-        self.attention_rules = AttentionRules()
         self.live = live
-        self.world = make_world(self.settings, lead)
-        self.sprites = sprites or Sprites.from_settings(self.settings)
-        self.fps = fps if fps is not None else getattr(self.settings, "fps", DEFAULT_FPS)
+        self.carried = state is not None  # opened by a UI switch: keep the other UI's state
+        if state is not None:
+            self.reader, self.world, self.timeline = state.reader, state.world, state.timeline
+            self.category_scheme, self.categorized_timeline = state.category_scheme, state.categorized_timeline
+            self.attention_rules, self.sprites, self.fps = state.attention_rules, state.sprites, state.fps
+            self.reader.board_wake = asyncio.Event()  # the old one belongs to the last app's event loop
+        else:
+            self.reader = EventReader(self.project, self.settings)
+            self.timeline = TimelineStore(self.project, **(getattr(self.settings, 'timeline', None) or {}))
+            self.category_scheme = CategoryScheme.load(self.settings) if getattr(self.settings, 'work_categories', False) else None
+            self.categorized_timeline = CategorizedTimeline(self.timeline) if getattr(self.settings, 'work_categories', False) else None
+            self.attention_rules = AttentionRules()
+            self.world = make_world(self.settings, lead)
+            self.sprites = sprites or Sprites.from_settings(self.settings)
+            self.fps = fps if fps is not None else getattr(self.settings, "fps", DEFAULT_FPS)
+        self.reader.snapshot = self.load_snapshot
         self._sidebar_visible: bool | None = None  # None follows available space
         self._frame_timer = None
         self._last_frame = time.monotonic()
@@ -201,18 +227,38 @@ class TomvilleApp(App):
         self.timeline.maintain()
         self.set_interval(3600, self.timeline.maintain)
         records = self.timeline.read()
-        self.attention_rules.restore(records)
+        if not self.carried:  # a switch brings its Attention items along
+            self.attention_rules.restore(records)
         self._show_history(records)
         self._show_attention()
         self._start_timer()
         self.apply_theme()
-        if getattr(self.settings, 'demo', False):
+        if getattr(self.settings, 'ui_notice', ''):
+            self.notify(self.settings.ui_notice, title="Office UI", timeout=6)
+        if self.carried:
+            self.load_snapshot(list(self.reader.agents.values()), list(self.reader.cards.values()))
+        elif getattr(self.settings, 'demo', False):
             agents, cards = self.demo_data()
             self.reader.update_agents(agents)
             self.reader.cards = {card.id: card for card in cards}
             self.load_snapshot(agents, cards)
         if self.live:
             self.run_worker(self.reader.run(self.handle_event), name="live-data")
+
+    def office_state(self) -> OfficeState:
+        """This office's data, for the UI that takes over."""
+        return OfficeState(self.reader, self.world, self.timeline, self.category_scheme, self.categorized_timeline,
+                           self.attention_rules, self.sprites, self.fps)
+
+    def action_choose_ui(self) -> None:
+        """u: pick Classic or Workspace; Enter switches at once."""
+        if isinstance(self.screen, UiChooser):
+            return
+        self.push_screen(UiChooser(getattr(self.settings, 'ui', 'classic')), self._ui_chosen)
+
+    def _ui_chosen(self, ui: str | None) -> None:
+        if ui is not None and ui != getattr(self.settings, 'ui', 'classic'):
+            self.exit(UiSwitch(ui))
 
     def demo_data(self) -> tuple[list[Agent], list[Card]]:
         from tomville.core.status import demo_data
@@ -305,7 +351,8 @@ class TomvilleApp(App):
         self._apply_layout(self.size.width, self.size.height)
 
     def action_help(self) -> None:
-        self.notify("Enter opens attention · ↑/↓ selects · q quit · t sidebar · G board interval · ? help.", title="Keys")
+        self.notify("Enter opens attention · ↑/↓ selects · q quit · t sidebar · G board interval · u office UI · ? help.",
+                    title="Keys")
 
     def action_attention_previous(self) -> None:
         self.query_one(AttentionPanel).move(-1)

@@ -11,7 +11,8 @@ timeline, Attention rules, demo data and status ordering) with its own screen on
 - a command bar with clickable shortcuts
 - the office animation stops while a menu or dialog is open
 
-Choose it with `tmv --ui workspace` or `tmv config set ui workspace` (next start).
+Press u in either UI to switch between Classic and Workspace (#210); `tmv --ui workspace`
+and `tmv config set ui workspace` choose it from scripts.
 """
 from __future__ import annotations
 
@@ -34,7 +35,7 @@ from tomville.core.categories import UNKNOWN
 from tomville.core.models import Agent, AttentionItem, Card, Column, Event, Severity, Status, TimelineEvent
 from tomville.core.settings import ReaderSettings
 from tomville.core.sprites import Sprites
-from tomville.tui.app import TomvilleApp, roster
+from tomville.tui.app import OfficeState, TomvilleApp, roster
 from tomville.tui.office import OfficeView
 from tomville.tui.workspace.office import WorkspaceOfficeView
 from tomville.tui.workspace.panels import (
@@ -61,13 +62,14 @@ MODES = ("overview", "focus", "board")
 WORKSPACE_ACTIONS = frozenset({
     "menu", "overview_mode", "focus_mode", "board_mode", "next_panel", "previous_panel", "sidebar_narrower",
     "sidebar_wider", "toggle_sidebar", "board_interval", "attention_previous", "attention_next", "open_attention",
-    "quit", "cycle_fps", "diagnostics", "cycle_style", "help",
+    "quit", "cycle_fps", "diagnostics", "cycle_style", "help", "choose_ui",
 })
 COMMANDS = (("command-menu", "m", "Menu", "menu"), ("command-sidebar", "t", "Sidebar", "toggle_sidebar"),
             ("command-board", "g", "Board check", "board_interval"),
             ("command-attention", "↵", "Open", "open_attention"), ("command-quit", "q", "Quit", "quit"),
             ("command-fps", "f", "FPS", "cycle_fps"), ("command-diagnostics", "d", "Stats", "diagnostics"),
-            ("command-style", "s", "Style", "cycle_style"), ("command-help", "?", "Help", "help"))
+            ("command-style", "s", "Style", "cycle_style"), ("command-ui", "u", "UI", "choose_ui"),
+            ("command-help", "?", "Help", "help"))
 
 
 class PointerButton(Button):
@@ -116,8 +118,10 @@ class WorkspaceApp(TomvilleApp):
         lead: str | None = None,
         fps: int | None = None,
         sprites: Sprites | None = None,
+        state: OfficeState | None = None,
     ) -> None:
-        super().__init__(project=project, ville=ville, settings=settings, live=live, lead=lead, fps=fps, sprites=sprites)
+        super().__init__(project=project, ville=ville, settings=settings, live=live, lead=lead, fps=fps, sprites=sprites,
+                         state=state)
         self.workspace_mode = "overview"
         self.sidebar_width: int | None = None  # set by dragging or Alt+←/→
         self.sidebar_panel_heights: dict[str, int] = {}  # set by dragging a grip
