@@ -1,5 +1,6 @@
 """Lifecycle tests replay recorded herdr replies; never start real agents."""
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -144,16 +145,17 @@ def test_up_blocked_owned_agent_distinguishes_pending_startup(runtime, monkeypat
     assert not any(a[0] == 'tmv' or a[1:3] == ['agent', 'start'] for a, kw in calls)
 
 
-def test_open_existing_worktree_and_split(runtime, monkeypatch):
+def test_open_existing_worktree_and_split(runtime: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
     project, calls, agents, panes, tabs = runtime
     original = team.run_command
-    def run(args, project, **kw):
+    def run(args: list[str], project: Path, **kw: object) -> str:
         if args[:3] == ['git', 'worktree', 'list']:
             return 'worktree /tmp/existing\nbranch refs/heads/worker\n'
         return original(args, project, **kw)
     monkeypatch.setattr(team, 'run_command', run)
     team.make_place(project, AgentSpec('worker', 'codex'), 'lead')
     assert any(a[1:5] == ['worktree', 'open', '--path', '/tmp/existing'] for a, kw in calls)
+    assert not any(a[1:3] == ['worktree', 'create'] or a[:3] == ['git', 'worktree', 'add'] for a, kw in calls)
     team.make_place(project, AgentSpec('split', 'claude', place='pane'), 'lead')
     assert any(a[1:4] == ['pane', 'split', 'lead'] for a, kw in calls)
 
@@ -787,3 +789,111 @@ def test_up_does_not_pin_an_unverified_existing_codex_lead(
     monkeypatch.setattr(team, 'run_command', process_info)
     team.up(project, settings(boss=AgentSpec('boss', 'codex', place='here')))
     assert 'lead_session_id' not in team.load_state(project)
+
+
+@pytest.mark.parametrize('branch_exists', [False, True])
+def test_pane_worker_uses_project_worktree(
+        runtime: tuple, monkeypatch: pytest.MonkeyPatch, branch_exists: bool) -> None:
+    project, calls, agents, panes, tabs = runtime
+    original = team.run_command
+
+    def run(args: list[str], project: Path, **kw: object) -> str:
+        if args[:3] == ['git', 'branch', '--list']:
+            return '  worker' if branch_exists else ''
+        return original(args, project, **kw)
+
+    monkeypatch.setattr(team, 'run_command', run)
+    path = team.worktree_path(project, 'worker')
+    assert path == project / '.tomville/worktrees/worker'
+    team.make_place(project, AgentSpec('worker', 'codex', place='pane'), 'lead')
+    checkout = ['worker'] if branch_exists else ['-b', 'worker']
+    git_call = ['git', 'worktree', 'add', str(path), *checkout]
+    split_call = ['herdr', 'pane', 'split', 'lead', '--direction', 'right', '--cwd', str(path), '--no-focus']
+    assert [args for args, kw in calls if args in (git_call, split_call)] == [git_call, split_call]
+    assert not any(args[:2] == ['git', 'switch'] for args, kw in calls)
+    calls.clear()
+    path.mkdir()
+    team.make_place(project, AgentSpec('worker', 'codex', place='pane'), 'lead', 'previous')
+    assert not any(args[:3] == ['git', 'worktree', 'add'] for args, kw in calls)
+    assert any(args[1:4] == ['pane', 'split', 'previous'] and args[args.index('--cwd') + 1] == str(path)
+               for args, kw in calls)
+
+
+def test_new_worktree_has_project_path(runtime: tuple) -> None:
+    project, calls, agents, panes, tabs = runtime
+    team.make_place(project, AgentSpec('worker', 'codex', branch='feature'), 'lead')
+    created = next(args for args, kw in calls if args[1:3] == ['worktree', 'create'])
+    assert created[created.index('--path') + 1] == str(team.worktree_path(project, 'worker'))
+    assert created[created.index('--branch') + 1] == 'feature'
+
+
+@pytest.mark.parametrize('branch_exists', [False, True])
+def test_pane_checkout_keeps_lead_branch(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, branch_exists: bool) -> None:
+    def git(*args: str) -> str:
+        return subprocess.run(['git', *args], cwd=tmp_path, text=True, capture_output=True, check=True).stdout.strip()
+
+    git('init', '-b', 'lead')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'initial')
+    if branch_exists:
+        git('branch', 'feature')
+    splits: list[tuple[str, ...]] = []
+
+    def recorded_split(project: Path, *args: str, timeout: int = 30) -> dict[str, object]:
+        splits.append(args)
+        return recorded('herdr_pane_split.json')['result']
+
+    monkeypatch.setattr(team, 'herdr', recorded_split)
+    spec = AgentSpec('worker', 'codex', place='pane', branch='feature')
+    team.make_place(tmp_path, spec, 'lead-pane')
+    path = team.worktree_path(tmp_path, 'worker')
+    assert git('branch', '--show-current') == 'lead'
+    assert git('-C', str(path), 'branch', '--show-current') == 'feature'
+    (path / 'unfinished.txt').write_text('keep worker changes')
+    team.make_place(tmp_path, spec, 'lead-pane')
+    assert (path / 'unfinished.txt').read_text() == 'keep worker changes'
+    assert git('branch', '--show-current') == 'lead'
+    assert all(args[args.index('--cwd') + 1] == str(path) for args in splits)
+
+
+@pytest.mark.parametrize('location', ['external', 'main'])
+def test_pane_reuses_branch_already_checked_out(
+        tmp_path: Path, monkeypatch: pytest.MonkeyPatch, location: str) -> None:
+    project = tmp_path / 'project'
+    project.mkdir()
+
+    def git(*args: str) -> str:
+        return subprocess.run(['git', *args], cwd=project, text=True, capture_output=True, check=True).stdout.strip()
+
+    git('init', '-b', 'lead')
+    git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '--allow-empty', '-m', 'initial')
+    existing = tmp_path / 'old checkout' if location == 'external' else project
+    if location == 'external':
+        git('worktree', 'add', str(existing), '-b', 'feature')
+    else:
+        git('switch', '-c', 'feature')
+    before_branch = git('branch', '--show-current')
+    before_worktrees = git('worktree', 'list', '--porcelain')
+    (existing / 'unfinished.txt').write_text('keep existing work')
+    calls: list[list[str]] = []
+    splits: list[tuple[str, ...]] = []
+    original = team.run_command
+
+    def run(args: list[str], project: Path, **kwargs: object) -> str:
+        calls.append(args)
+        return original(args, project, **kwargs)
+
+    def recorded_split(project: Path, *args: str, timeout: int = 30) -> dict[str, object]:
+        splits.append(args)
+        return recorded('herdr_pane_split.json')['result']
+
+    monkeypatch.setattr(team, 'run_command', run)
+    monkeypatch.setattr(team, 'herdr', recorded_split)
+    for _ in range(2):
+        team.make_place(project, AgentSpec('worker', 'codex', place='pane', branch='feature'), 'lead-pane')
+    assert all(args[args.index('--cwd') + 1] == str(existing) for args in splits)
+    assert not any(args[:3] == ['git', 'worktree', 'add'] for args in calls)
+    assert not team.worktree_path(project, 'worker').exists()
+    assert git('branch', '--show-current') == before_branch
+    assert git('worktree', 'list', '--porcelain') == before_worktrees
+    assert (existing / 'unfinished.txt').read_text() == 'keep existing work'

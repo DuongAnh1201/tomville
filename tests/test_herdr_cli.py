@@ -91,3 +91,8 @@ def test_doctor_missing_or_unreadable_version(tmp_path, monkeypatch, installed):
     else:
         assert not rows
         assert any(r['name'] == 'herdr' and not r['ok'] and r['required'] for r in result['checks'])
+
+
+def test_worktree_create_accepts_explicit_path() -> None:
+    assert argv('worktree', 'create', '--branch', 'worker', '--path', '/project/.tomville/worktrees/worker') == [
+        'herdr', 'worktree', 'create', '--branch', 'worker', '--path', '/project/.tomville/worktrees/worker']

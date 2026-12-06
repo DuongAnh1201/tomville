@@ -25,7 +25,7 @@ CALLS = {
     ('tab', 'list'): (0, {}),
     ('tab', 'create'): (0, {'--cwd': True, '--label': True, '--no-focus': False}),
     ('tab', 'close'): (1, {}),
-    ('worktree', 'create'): (0, {'--branch': True, '--cwd': True, '--label': True, '--no-focus': False}),
+    ('worktree', 'create'): (0, {'--branch': True, '--path': True, '--cwd': True, '--label': True, '--no-focus': False}),
     ('worktree', 'open'): (0, {'--path': True, '--cwd': True, '--label': True, '--no-focus': False}),
     ('integration', 'status'): (0, {}),
 }

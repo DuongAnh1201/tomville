@@ -575,9 +575,11 @@ A kind without its own file in `src/tomville/clis/` gets two more questions, onc
 | Place | What Tomville makes |
 | --- | --- |
 | `here` | The pane you are in (the lead only) |
-| `worktree` | A git worktree on its own branch, in a new tab (default for workers) |
+| `worktree` | A git worktree on its own branch at `.tomville/worktrees/<agent>`, in a new tab (default for workers). An existing checkout of the branch is reopened at its current path |
 | `tab` | A new tab in the project folder |
-| `pane` | A split of the current pane |
+| `pane` | A split of the current pane, using an existing checkout of its branch when available; otherwise a git worktree at `.tomville/worktrees/<agent>` |
+
+Both worktree places keep their checkouts when `tmv down --agents` stops the team. The lead stays in the main checkout. Existing worktrees are never moved or deleted.
 
 Then: "Add a secretary to file issues and email you when work is finished?" If yes, its **kind** and **model**, asked like a worker's (default kind `claude`; default model `claude-haiku-5-5` for a Claude secretary, empty = the CLI's default for other kinds), and the email address it may write to (default: `git config user.email`). It always works in its own tab. A missing CLI shows in `tmv up` and `tmv doctor` like any agent's, with the fix: install it or change `[agents.secretary] kind`. The answers become `[agents.NAME]` tables:
 
