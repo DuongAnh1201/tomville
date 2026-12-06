@@ -32,19 +32,9 @@ def normalize_agent_color(value: object, key: str = "agent color") -> str:
 
 
 def check_pet_colors(pets: Mapping[str, Mapping[str, object]]) -> dict[str, str]:
-    """Every `[pets.NAME] color`, upper case; refuses a bad format or one colour on two agents."""
-    colors: dict[str, str] = {}
-    owner: dict[str, str] = {}
-    for name, table in pets.items():
-        if "color" not in table:
-            continue
-        color = normalize_agent_color(table["color"], f"pets.{name}.color")
-        if color in owner:
-            raise ValueError(f"pets.{owner[color]}.color and pets.{name}.color are both {color}; "
-                             "each agent needs its own colour")
-        owner[color] = name
-        colors[name] = color
-    return colors
+    """Every `[pets.NAME] color`, upper case; refuses a bad format. Agents may share a colour (e.g. one per role)."""
+    return {name: normalize_agent_color(table["color"], f"pets.{name}.color")
+            for name, table in pets.items() if "color" in table}
 
 
 def _generated_color(index: int) -> str:
@@ -55,16 +45,15 @@ def _generated_color(index: int) -> str:
 
 
 def agent_color_map(agents: Iterable[str], configured: Mapping[str, str] | None = None) -> dict[str, str]:
-    """One different colour per agent, whatever the order of `agents`.
+    """One colour per agent, whatever the order of `agents`.
 
-    Configured colours come first, and no other agent gets one of them, even when
-    its agent isn't in `agents`. The rest take the next unused palette colour in
-    name order, then generated colours when the palette runs out.
+    Configured colours come first; agents may share one. No automatic colour repeats
+    a configured one, even when its agent isn't in `agents`, or another automatic one:
+    the rest take the next unused palette colour in name order, then generated colours
+    when the palette runs out.
     """
     names = sorted({name for name in agents if name})
     configured = {name: normalize_agent_color(color) for name, color in (configured or {}).items()}
-    if len(set(configured.values())) < len(configured):
-        raise ValueError("configured agent colours must all be different")
     used = set(configured.values())
     result = {name: configured[name] for name in names if name in configured}
     palette = [color for color in DEFAULT_AGENT_COLORS if color not in used]

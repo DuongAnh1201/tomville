@@ -150,12 +150,6 @@ class OfficeSettings(ReaderSettings):
         from tomville.core.colors import check_pet_colors
         check_pet_colors(self.pets)
 
-    @property
-    def pet_colors(self) -> dict[str, str]:
-        """Each `[pets.NAME] color`, upper case (the settings keep the text as written)."""
-        from tomville.core.colors import check_pet_colors
-        return check_pet_colors(self.pets)
-
         from tomville.core.categories import CategoryScheme
         if not isinstance(self.work_categories, bool):
             raise ValueError('work_categories must be a boolean')
@@ -165,6 +159,12 @@ class OfficeSettings(ReaderSettings):
             if spec.work_category is not None and spec.work_category not in scheme.names():
                 raise ValueError(f'agents.{name}.work_category "{spec.work_category}" is not a category; choose from '
                                  + ', '.join(scheme.names()))
+
+    @property
+    def pet_colors(self) -> dict[str, str]:
+        """Each `[pets.NAME] color`, upper case (the settings keep the text as written)."""
+        from tomville.core.colors import check_pet_colors
+        return check_pet_colors(self.pets)
 
 
 def config_path(config=None):

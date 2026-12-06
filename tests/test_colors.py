@@ -32,9 +32,10 @@ def test_a_bad_colour_names_its_key(value: object) -> None:
         settings_from_data({'pets': {'codex1': {'color': value}}})
 
 
-def test_two_agents_cannot_share_a_colour() -> None:
-    with pytest.raises(ValueError, match=r'pets\.a\.color and pets\.b\.color are both #ABCDEF'):
-        OfficeSettings(pets={'a': {'color': '#abcdef'}, 'b': {'color': '#ABCDEF'}})
+def test_two_agents_may_share_a_colour() -> None:
+    # Tom, 2026-12-05 (#185): e.g. one colour per role.
+    settings = OfficeSettings(pets={'a': {'color': '#abcdef'}, 'b': {'color': '#ABCDEF'}})
+    assert settings.pet_colors == {'a': '#ABCDEF', 'b': '#ABCDEF'}
 
 
 def test_tmv_config_refuses_a_bad_colour(tmp_path: Path) -> None:
@@ -78,9 +79,13 @@ def test_map_refuses_bad_hex(value: str) -> None:
         normalize_agent_color(value)
 
 
-def test_map_refuses_a_shared_configured_colour() -> None:
-    with pytest.raises(ValueError, match='must all be different'):
-        agent_color_map(['a', 'b'], {'a': '#123456', 'b': '#123456'})
+def test_a_shared_configured_colour_is_kept_and_automatic_ones_stay_distinct() -> None:
+    shared = DEFAULT_AGENT_COLORS[0]
+    colors = agent_color_map(['a', 'b', 'c', 'd', 'e'], {'a': shared, 'b': shared.lower()})
+    assert colors['a'] == colors['b'] == shared
+    automatic = [colors[name] for name in 'cde']
+    assert len(set(automatic)) == 3 and shared not in automatic
+    assert automatic == list(DEFAULT_AGENT_COLORS[1:4])  # the next unused palette colours, in name order
 
 
 # --- the office -------------------------------------------------------------------------------
