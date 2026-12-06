@@ -128,5 +128,7 @@ def diagnose(project: Path, settings: OfficeSettings, config: Path | None = None
     checks.append(category_check(settings))
     from tomville.core import ignore
     checks.append(ignore.check(project))
+    from tomville.core.worktrees import external_check
+    checks.append(external_check(project))
     add('Settings', True, str(config_path(config)))
     return {'checks': checks, 'problems': sum(not c['ok'] and c['required'] for c in checks), 'warnings': sum(not c['ok'] and not c['required'] for c in checks)}
