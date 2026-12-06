@@ -554,14 +554,14 @@ PYTHONPATH="$PWD/src" uv run pytest tests/test_office_sizes.py
 PYTHONPATH="$PWD/src" uv run pytest
 ```
 
-## Validation results — 2026-12-05
+## Validation results — 2026-12-05 (after merging latest `main`)
 
 All required commands passed:
 
 ```text
-PYTHONPATH="$PWD/src" uv run pytest tests/test_app.py       48 passed
+PYTHONPATH="$PWD/src" uv run pytest tests/test_app.py         48 passed
 PYTHONPATH="$PWD/src" uv run pytest tests/test_office_sizes.py 38 passed
-PYTHONPATH="$PWD/src" uv run pytest                        761 passed
+PYTHONPATH="$PWD/src" uv run pytest                          915 passed
 git diff --check                                             passed
 ```
 

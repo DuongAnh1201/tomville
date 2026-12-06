@@ -276,7 +276,7 @@ def test_rebased_office_settings_and_demo_snapshot(tmp_path, monkeypatch):
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause()
             assert set(app.world.pets) == {'claude', 'codex1', 'codex2'}
-            assert set(app.world.cards) == {'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'}
+            assert set(app.world.cards) == {'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'}
             assert not any(p.script or p.bubbles for p in app.world.pets.values())
 
     asyncio.run(run())

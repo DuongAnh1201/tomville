@@ -23,8 +23,9 @@ def demo_data():
         Card('T3', 'Write docs', Column.TODO, 'codex2', work_category=WorkCategory.RESEARCH),
         Card('T4', 'Add retry coverage', Column.TODO, 'codex2', work_category=WorkCategory.TESTING),
         Card('T5', 'Wire session refresh', Column.DOING, 'codex2', work_category=WorkCategory.DEVELOPMENT),
-        Card('T6', 'Check keyboard navigation', Column.REVIEW, 'claude', work_category=WorkCategory.REVIEW),
+        Card('T6', 'Check keyboard navigation', Column.TODO, 'claude', work_category=WorkCategory.TESTING),
         Card('T7', 'Draft release checklist', Column.DONE, 'claude', work_category=WorkCategory.DOCUMENTATION),
+        Card('T8', 'Prepare API migration notes', Column.TODO, 'codex2', work_category=WorkCategory.RESEARCH),
     ]
     return agents, cards
 
