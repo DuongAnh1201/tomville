@@ -744,11 +744,13 @@ def main(argv: list[str] | None = None) -> int:
             result = send(repo_root(project), args.agent, ' '.join(args.text), args.wait, args.timeout)
             output({'sent': args.agent, 'herdr': result}, args, f'sent to {args.agent}')
             return 0
+        created_ville = False
         if (args.command is None and not settings.demo
                 and sys.stdin.isatty() and sys.stdout.isatty()
                 and offer_new(args, project, settings)):
             settings = load_settings(project, config=args.config)
-        if args.command is None and offer_team_start(args, project, settings):
+            created_ville = True
+        if args.command is None and not created_ville and offer_team_start(args, project, settings):
             settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
         from tomville.tui.switch import run_office
         previous_no_color = os.environ.get('NO_COLOR')

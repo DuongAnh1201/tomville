@@ -158,3 +158,24 @@ def test_config_command_accepts_autostart(project: Path, capsys: pytest.CaptureF
     assert cli.main(['config', 'set', 'team.autostart', 'no', '--config', str(project / '.tomville/ville.toml')]) == 0
     assert 'team.autostart = no' in capsys.readouterr().out
     assert load_settings(project).autostart == 'no'
+
+
+def test_new_wizard_does_not_get_a_second_start_offer(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tomville.tui import switch
+
+    opened: list[bool] = []
+
+    def created(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> bool:
+        return True  # tmv new already asked "Start the team now?"
+
+    def forbidden(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> bool:
+        pytest.fail('new wizard must not be followed by a second startup offer')
+
+    def office(root: Path, settings: OfficeSettings, *, live: bool, config: Path | None = None) -> None:
+        opened.append(True)
+
+    monkeypatch.setattr(cli, 'offer_new', created)
+    monkeypatch.setattr(cli, 'offer_team_start', forbidden)
+    monkeypatch.setattr(switch, 'run_office', office)
+    assert cli.main(['-C', str(project)]) == 0
+    assert opened == [True]
