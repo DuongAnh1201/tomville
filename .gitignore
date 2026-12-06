@@ -5,6 +5,7 @@ __pycache__/
 dist/
 .tomville/messages.jsonl
 .tomville/events.jsonl
+.tomville/events.lock
 .tomville/probe/
 .tomville/team.json
 .tomville/watch.json
