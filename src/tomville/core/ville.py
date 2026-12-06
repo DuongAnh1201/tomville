@@ -327,6 +327,7 @@ def rules_text(settings: OfficeSettings) -> str:
         ]
     else:
         lines += ['- Work items are rows in `TASKS.md`; keep each row\'s status column up to date.']
+    lines += ["- Never commit Tomville's local files (.tomville/ state, notes/timeline/); they are git-ignored. If git status shows one as untracked, fix .gitignore with tmv setup instead of committing it."]
     if settings.telegram['enabled']:
         lines += [
             '- Messages starting with `📱 Tom (Telegram):` come from Tom\'s phone. The lead answers with `tmv reply "text"`; keep replies short.',
@@ -575,6 +576,10 @@ def run_steps(project: Path, settings: OfficeSettings, steps: Sequence[str], cla
             if step == 'labels':
                 created = ensure_labels(project, settings)
                 say('labels: ' + (f'created {", ".join(created)}' if created else 'ready' if settings.source == 'github' else 'not needed (TASKS.md board)'))
+            elif step == 'gitignore':
+                from tomville.core import ignore
+                say('gitignore: ' + ('added the Tomville block to .gitignore (local files: .tomville/ state, notes/timeline/)'
+                                     if ignore.install(project) else 'already there'))
             elif step == 'rules':
                 changed = install_rules(project, settings)
                 say('rules: ' + (f'written to {", ".join(p.name for p in changed)}' if changed else 'already there'))

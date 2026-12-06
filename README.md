@@ -628,9 +628,28 @@ uv tool install tomville     # or: pipx install tomville
 
 Update with `tmv update`; remove with `tmv uninstall`. Settings in `~/.config/tomville/` stay.
 
+### Files Tomville keeps out of git
+
+Tomville writes local, generated files into the project: its state in `.tomville/` (events, messages, the team record, the watch baseline, doc versions, locks and drafts, approvals) and the Markdown timeline in `notes/timeline/`, one machine's history that is rewritten on every event and can hold blocked reasons, approval requests and message text. None of it belongs in a commit, so `tmv new` (after saving the ville) and `tmv setup` add a marked block to the project's `.gitignore`, creating the file if needed:
+
+```gitignore
+# tomville:start (local, generated; managed by tmv)
+/.tomville/*
+!/.tomville/ville.toml
+/notes/timeline/
+# tomville:end
+```
+
+- `ville.toml` stays committable, so a team can share its ville; `/.tomville/*` also covers state files added later.
+- It's `.gitignore`, not `.git/info/exclude`, so the rules are visible and come with every clone.
+- Running it again never adds a second block: only the lines between the markers are Tomville's. Your own lines, their order and the file's line endings are kept. Each run prints one line: `gitignore: added the Tomville block …` or `gitignore: already there`.
+- `tmv doctor` warns (it's not an error) when the block is missing or git doesn't ignore `notes/timeline/`; the fix is `tmv setup`.
+- The agents' rules in `AGENTS.md` say never to commit these files, and to fix `.gitignore` with `tmv setup` if one shows as untracked.
+- To opt out: `tmv new --no-gitignore` or `tmv setup --no-gitignore`.
+
 ### Files outside the project
 
-Most ville state is in the project's ignored `.tomville/`. These are written elsewhere:
+Most ville state is in the project's git-ignored `.tomville/` (see above). These are written elsewhere:
 
 | Path | What | When |
 | --- | --- | --- |

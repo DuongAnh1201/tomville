@@ -159,6 +159,7 @@ Done 2026-10-17 · PR #16, PR #21
   - Lead 2026-10-18: offline tests pass; not run live yet (the tablet already has a hand-made wrapper).
 - [x] `tmv down` / `--office`: office only; `--agents`: confirmed stop of every configured ville agent, including pre-existing agents, then office; `NAME`: one owned agent. Keep worktrees, pre-existing panes and the caller (Tom approved #49).
 - [x] README "Start your team" section; tests with recorded herdr JSON, no herdr (README and wizard tests done in #40; `up`/`down` tests with #39)
+- [x] Tomville's local files git-ignored by default: `tmv new` and `tmv setup` keep a marked block in `.gitignore` (`.tomville/*` except `ville.toml`, `notes/timeline/`), `--no-gitignore` to opt out, a `tmv doctor` warning and a rule in `AGENTS.md` (#190, claude2)
 
 **Check:** fresh install → `tmv new` → `tmv` shows the real team in both shapes, end to end. Auto setup: in a fresh herdr session with no ville, `tmv up` and answers only → every agent in `tmv status`, workers in their own worktrees, office tab open; `tmv up` again starts nothing; npm Codex without the launcher → `tmv up` names the pane, process and fix; `tmv down` → office gone, agents working; `tmv down --agents --yes` → ville agents stopped, owned panes gone, pre-existing panes and worktrees kept.
 
