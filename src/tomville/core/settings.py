@@ -116,6 +116,7 @@ class OfficeSettings(ReaderSettings):
     ui_notice: str = ''  # set when a saved ui was not an office UI and classic is used instead
     layout: str = 'auto'
     team: str = 'lead'
+    autostart: str = 'ask'
     lead: str | None = None
     stages: tuple[str, ...] = ()
     pets: dict = None
@@ -135,6 +136,8 @@ class OfficeSettings(ReaderSettings):
         super().__post_init__()
         if not isinstance(self.watch, bool):
             raise ValueError('board.watch must be a boolean')
+        if self.autostart not in ('ask', 'yes', 'no'):
+            raise ValueError('team.autostart must be ask, yes or no')
         self.timeline = timeline_settings(self.timeline if self.timeline is not None else {})
         self.pets = self.pets or {}
         self.agents = self.agents or {}
@@ -217,7 +220,7 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
         name=data.get('name', ''), watch=board.get('watch', False), source=board.get('source', 'github'), repo=board.get('repo', ''),
         check_seconds=float(board.get('check_seconds', 60)), poll_seconds=float(data.get('poll_seconds', 1)),
         fps=data.get('fps', 10), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
-        layout=data.get('layout', 'auto'), ui=data.get('ui', 'classic'), team=team.get('shape', 'lead'), lead=team.get('lead'),
+        layout=data.get('layout', 'auto'), ui=data.get('ui', 'classic'), team=team.get('shape', 'lead'), autostart=team.get('autostart', 'ask'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
         timeline=data.get('timeline', {}), work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
@@ -277,7 +280,7 @@ def set_key(data, key, value):
 def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'ui', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
+    known = {'fps', 'style', 'theme', 'layout', 'ui', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'team.autostart', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

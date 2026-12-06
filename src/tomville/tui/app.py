@@ -86,11 +86,13 @@ class AttentionPanel(Static):
 
     def on_mount(self) -> None:
         self.border_title = "Needs Attention"
+        self.team_missing = False
         self.items: list[AttentionItem] = []
         self.selected = 0
         self.render_items()
 
-    def set_items(self, items: list[AttentionItem]) -> None:
+    def set_items(self, items: list[AttentionItem], *, team_missing: bool = False) -> None:
+        self.team_missing = team_missing
         self.items = items
         self.selected = min(self.selected, max(0, len(items) - 1))
         self.render_items()
@@ -104,10 +106,11 @@ class AttentionPanel(Static):
         return self.items[self.selected] if self.items else None
 
     def render_items(self) -> None:
+        hint = "Team not running: run tmv up" if self.team_missing else ""
         if not self.items:
-            self.update("Nothing needs attention")
+            self.update(hint or "Nothing needs attention")
             return
-        text = Text()
+        text = Text(hint + "\n" if hint else "")
         for index, item in enumerate(self.items):
             marker = "› " if index == self.selected else "  "
             target = item.task_id or item.agent or "event"
@@ -392,10 +395,11 @@ class TomvilleApp(App):
         self.query_one(BoardPanel).border_title = f"Board · {self.reader.settings.check_seconds:g} s"
         self.notify(f"Board check: {self.reader.settings.check_seconds} s")
 
-    def load_snapshot(self, agents, cards) -> None:
+    def load_snapshot(self, agents: list[Agent], cards: list[Card]) -> None:
         """The reader's first state: pets and cards appear in place, with no handovers."""
         self.world.load(agents, cards)
         self._show_state()
+        self._show_attention()
 
     def handle_event(self, event: Event) -> None:
         """Every event from the reader: the world moves pets, the panels show it."""
@@ -471,7 +475,13 @@ class TomvilleApp(App):
     def _show_attention(self) -> None:
         items = self.attention_rules.ordered()
         self.world.set_attention(items)
-        self.query_one(AttentionPanel).set_items(items)
+        self.query_one(AttentionPanel).set_items(items, team_missing=self.team_missing())
+
+    def team_missing(self) -> bool:
+        """Whether this office has a configured team but none of its agents is present."""
+        configured = set(getattr(self.settings, 'agents', None) or {})
+        running = {name for name, pet in self.world.pets.items() if not pet.leaving}
+        return bool(configured) and not configured.intersection(running) and not getattr(self.settings, 'demo', False)
 
     def _show_state(self) -> None:
         office = self.query_one(OfficeView)

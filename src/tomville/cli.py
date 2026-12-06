@@ -545,7 +545,8 @@ def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 
 
-def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettings, command: str) -> int:
+def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettings, command: str,
+                 *, open_office: bool = True) -> int:
     from tomville.core import team, ville
 
     if command == 'up' and not ville.has_ville(project):
@@ -553,7 +554,7 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
         if new_command(args, project, start=False):
             return 1
         settings = load_settings(project, config=args.config)
-    def approve_shutdown(preview):
+    def approve_shutdown(preview: list[dict[str, object]]) -> bool:
         for row in preview:
             print(f"{row['agent']} · {row['pane'] or '—'} · {row['result']}", file=sys.stderr, flush=True)
         if args.yes:
@@ -571,8 +572,10 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
                 print(f"rules: written to {', '.join(p.name for p in changed)}", file=sys.stderr, flush=True)
         except OSError as exc:
             print(f'rules: FAILED: {exc}', file=sys.stderr, flush=True)
-    rows = team.up(project, settings) if command == 'up' else team.down(
-        project, args.name, settings=settings, agents=args.agents, confirm=approve_shutdown)
+    if command == 'up':
+        rows = team.up(project, settings) if open_office else team.up(project, settings, open_office=False)
+    else:
+        rows = team.down(project, args.name, settings=settings, agents=args.agents, confirm=approve_shutdown)
 
     lines = ['agent · place · pane · result']
     for row in rows:
@@ -583,6 +586,30 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
             lines.append('Fix: ' + row['fix'])
     output(rows, args, '\n'.join(lines))
     return int(any(row['result'].startswith('FAILED') for row in rows))
+
+
+def offer_team_start(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> bool:
+    """Offer the normal startup path before opening an interactive empty/partial office."""
+    if (settings.demo or settings.team != 'lead' or not settings.agents or settings.autostart == 'no'
+            or not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get('HERDR_ENV') != '1'):
+        return False
+    from tomville.core import team, ville
+
+    if not ville.has_ville(project):
+        return False
+    try:
+        running = {team.agent_name(agent) for agent in team.herdr(project, 'agent', 'list', timeout=5)['agents']}
+    except team.ERRORS:
+        return False  # The office reader presents its usual offline state.
+    missing = [name for name in settings.agents if name not in running]
+    if not missing:
+        return False
+    question = (f"The team isn't running ({', '.join(missing)}). Start it now with tmv up?"
+                if len(missing) == len(settings.agents) else f"Start the missing ones ({', '.join(missing)})?")
+    if settings.autostart == 'yes' or input(question + ' [Y/n] ').strip().lower() in ('', 'y', 'yes'):
+        team_command(args, project, settings, 'up', open_office=False)
+        return True
+    return False
 
 
 def offer_new(args, project, settings):
@@ -717,10 +744,14 @@ def main(argv: list[str] | None = None) -> int:
             result = send(repo_root(project), args.agent, ' '.join(args.text), args.wait, args.timeout)
             output({'sent': args.agent, 'herdr': result}, args, f'sent to {args.agent}')
             return 0
+        created_ville = False
         if (args.command is None and not settings.demo
                 and sys.stdin.isatty() and sys.stdout.isatty()
                 and offer_new(args, project, settings)):
             settings = load_settings(project, config=args.config)
+            created_ville = True
+        if args.command is None and not created_ville and offer_team_start(args, project, settings):
+            settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
         from tomville.tui.switch import run_office
         previous_no_color = os.environ.get('NO_COLOR')
         if args.no_color:

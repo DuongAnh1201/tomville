@@ -211,6 +211,8 @@ Part 1 builds the team shape as a plug-in, so Part 2 shapes don't change the cor
 
 ## Auto team setup
 
+**Restart offer (#217, Tom, 2026-12-05):** plain `tmv` offers the normal startup when configured lead-team agents are absent, including partial teams. `[team] autostart` chooses ask (default), yes or no. Interactive herdr sessions only; the office hints to run `tmv up` while the team is absent. Pipeline startup remains a later issue (#212).
+
 Decided 2026-10-17 with Tom (M7). Lead shape only for now.
 
 **Two ways in.** `tmv up` in a project with no `.tomville/ville.toml` asks the `tmv new` questions first; with a ville it builds the team with no questions. `tmv new` asks again (old file kept as `ville.toml.bak`) and ends with "Start the team now?". `tmv down` stops the team.

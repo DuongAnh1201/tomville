@@ -557,7 +557,7 @@ class WorkspaceApp(TomvilleApp):
     def _show_attention(self) -> None:
         items = self.attention_rules.ordered()
         self.world.set_attention(items)
-        self.query_one(AttentionPanel).set_items(items)
+        self.query_one(AttentionPanel).set_items(items, team_missing=self.team_missing())
 
     def _show_state(self) -> None:
         if not self.is_mounted or not self.query(TeamPanel):
