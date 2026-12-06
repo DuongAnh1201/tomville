@@ -6,7 +6,6 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from importlib.resources import files
 import json
-import os
 import re
 import tomllib
 from typing import TYPE_CHECKING
@@ -159,12 +158,7 @@ class CategorizedTimeline:
         data = asdict(item.event)
         data.update(time=item.event.time.isoformat(), type=item.event.type.value, severity=item.event.severity.value,
                     work_category=item.category, work_category_inferred=item.inferred)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try:
-            os.write(descriptor, (json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8'))
-        finally:
-            os.close(descriptor)
+        self.store.append_data(data)
 
     def read(self) -> list[CategorizedEvent]:
         if not self.path.exists():

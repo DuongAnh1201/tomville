@@ -1,5 +1,7 @@
 """Shared Markdown docs: safe paths, headings, section addressing, version tags. No UI code."""
-from collections.abc import Sequence
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack
 from dataclasses import dataclass
 import datetime as dt
@@ -132,7 +134,14 @@ def doc_roots(root, names):
     return roots
 
 
-def resolve_doc(root, names, path, *, must_exist=True):
+
+def generated_timeline(root: Path, path: str | Path) -> bool:
+    raw = Path(path)
+    real = (raw if raw.is_absolute() else root / raw).resolve()
+    return real.is_relative_to((root / 'notes/timeline').resolve())
+
+def resolve_doc(root: Path, names: Sequence[str], path: str | Path, *,
+                must_exist: bool = True, writable: bool = False) -> Path:
     """Check the B7 safety rules and return the real path of a doc.
 
     Only .md files, only under the configured roots, nothing outside the project,
@@ -157,6 +166,8 @@ def resolve_doc(root, names, path, *, must_exist=True):
     if not any(real.is_relative_to(folder) for folder in roots):
         allowed = ', '.join(str(f.relative_to(root)) or '.' for f in roots)
         raise DocError(f'{path}: not under a docs root ({allowed}); change [docs] roots to allow it')
+    if writable and generated_timeline(root, real):
+        raise DocError(f'{path}: generated timeline history; read-only')
     if must_exist and not real.is_file():
         raise DocError(f'{path}: no such doc' + (' (it is a folder)' if real.is_dir() else ''))
     return real
@@ -180,15 +191,21 @@ def last_change(root, path):
     return '', when
 
 
-def _walk_docs(root, names, start):
+def _walk_docs(root: Path, names: Sequence[str], start: Path, *,
+               include_generated: bool = True) -> Iterator[tuple[Path, str]]:
     """(real path, text) of every safe, readable .md doc under `start`."""
     for current, dirs, files in os.walk(start):
+        if not include_generated and generated_timeline(root, Path(current)):
+            dirs[:] = []
+            continue
         dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d not in ('node_modules', '__pycache__'))
         for name in sorted(files):
             if not name.lower().endswith('.md'):
                 continue
             try:
                 real = resolve_doc(root, names, Path(current) / name)
+                if not include_generated and generated_timeline(root, real):
+                    continue
                 yield real, real.read_text(encoding='utf-8')
             except (DocError, UnicodeDecodeError, OSError):
                 continue  # unsafe links and unreadable files are not listed
@@ -252,18 +269,20 @@ def search_docs(root, names, text, folder=NOTES):
     return found
 
 
-def move_doc(root, names, path, new_path, *, new_root=None, state_root=None, who='tom', keep=DEFAULT_KEEP):
+def move_doc(root: Path, names: Sequence[str], path: str | Path, new_path: str | Path, *,
+             new_root: Path | None = None, state_root: Path | None = None, who: str = 'tom',
+             keep: int = DEFAULT_KEEP) -> dict[str, object]:
     """Move a doc without replacing a target; history and conflict state follow it."""
     new_root, state_root = new_root or root, state_root or root
-    real = resolve_doc(root, names, path)
-    target = resolve_doc(new_root, names, new_path, must_exist=False)
+    real = resolve_doc(root, names, path, writable=True)
+    target = resolve_doc(new_root, names, new_path, must_exist=False, writable=True)
     rel, new_rel = relative(root, real), relative(new_root, target)
     with ExitStack() as locks:
         for folder, name in sorted({(root.resolve(), rel), (new_root.resolve(), new_rel)}):
             locks.enter_context(_Lock(folder, name))
         # Recheck after taking both locks, including dangling links at the target.
-        real = resolve_doc(root, names, path)
-        target = resolve_doc(new_root, names, new_path, must_exist=False)
+        real = resolve_doc(root, names, path, writable=True)
+        target = resolve_doc(new_root, names, new_path, must_exist=False, writable=True)
         raw = Path(new_path).expanduser()
         raw = raw if raw.is_absolute() else new_root / raw
         if target.exists() or raw.is_symlink():
@@ -295,13 +314,14 @@ def move_doc(root, names, path, new_path, *, new_root=None, state_root=None, who
     return dict(path=new_rel, from_path=rel, version=tag)
 
 
-def delete_doc(root, names, path, *, state_root=None, who='tom', keep=DEFAULT_KEEP):
+def delete_doc(root: Path, names: Sequence[str], path: str | Path, *, state_root: Path | None = None,
+               who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict[str, object]:
     """Keep the final version and history before removing the working file."""
     state_root = state_root or root
-    real = resolve_doc(root, names, path)
+    real = resolve_doc(root, names, path, writable=True)
     rel = relative(root, real)
     with _Lock(root, rel):
-        real = resolve_doc(root, names, path)
+        real = resolve_doc(root, names, path, writable=True)
         text = real.read_bytes().decode('utf-8')
         observe(root, state_root, rel, text, keep=keep, baseline=True)
         tag = store_object(state_root, text)
@@ -327,11 +347,12 @@ def read_doc(root, names, path, section=None, state_root=None, keep=DEFAULT_KEEP
                 conflicted=is_conflicted(root, rel))
 
 
-def new_doc(root, names, path, title, state_root=None, who='tom', keep=DEFAULT_KEEP):
+def new_doc(root: Path, names: Sequence[str], path: str | Path, title: str, state_root: Path | None = None,
+            who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict[str, object]:
     title = title.strip()
     if not title or '\n' in title:
         raise DocError('--title must be one line of text')
-    real = resolve_doc(root, names, path, must_exist=False)
+    real = resolve_doc(root, names, path, must_exist=False, writable=True)
     if real.exists():
         raise DocError(f'{path}: already exists; use `tmv doc read` to see it')
     text = f'# {title}\n\n'
@@ -567,7 +588,7 @@ def edit_doc(root: Path, names: Sequence[str], path: str | Path, base_tag: str, 
         raise DocError('mode must be replace or append')
     if not exact and not new.strip():
         raise DocError('nothing to write: the new text (stdin) is empty')
-    real = resolve_doc(root, names, path)
+    real = resolve_doc(root, names, path, writable=True)
     rel = relative(root, real)
     state_root = state_root or root
     with _Lock(root, rel):
@@ -610,9 +631,10 @@ def edit_doc(root: Path, names: Sequence[str], path: str | Path, base_tag: str, 
                     conflicted=bool(conflicts), conflicts=conflicts, written=result != current)
 
 
-def resolve_doc_conflicts(root, names, path, state_root=None, who='tom', keep=DEFAULT_KEEP):
+def resolve_doc_conflicts(root: Path, names: Sequence[str], path: str | Path, state_root: Path | None = None,
+                          who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict[str, object]:
     """Clear the conflicted mark once no conflict markers are left in the file."""
-    real = resolve_doc(root, names, path)
+    real = resolve_doc(root, names, path, writable=True)
     rel = relative(root, real)
     with _Lock(root, rel):
         text = real.read_text(encoding='utf-8')
@@ -633,13 +655,13 @@ def _marker_lines(text: str) -> str:
 
 
 def resolve_with_text(root: Path, names: Sequence[str], path: str | Path, base_tag: str, text: str, *,
-                      state_root: Path | None = None, who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict:
+                      state_root: Path | None = None, who: str = 'tom', keep: int = DEFAULT_KEEP) -> dict[str, object]:
     """Write the resolved text of a conflicted doc and clear its mark, under one lock (the Docs app).
 
     Refused when the doc is not conflicted, changed since `base_tag`, or `text` still has markers.
     Logged as one `resolve` line from the conflicted version to the resolved one.
     """
-    real = resolve_doc(root, names, path)
+    real = resolve_doc(root, names, path, writable=True)
     rel = relative(root, real)
     state_root = state_root or root
     with _Lock(root, rel):
@@ -662,7 +684,7 @@ def resolve_with_text(root: Path, names: Sequence[str], path: str | Path, base_t
 
 # --- change log: who changed what, diff, revert ----------------------------------------------
 
-def log_entries(state_root):
+def log_entries(state_root: Path) -> list[dict[str, object]]:
     path = Path(state_root) / LOG
     try:
         lines = path.read_text(encoding='utf-8').splitlines()
@@ -674,7 +696,8 @@ def log_entries(state_root):
             entry = json.loads(line)
         except ValueError:
             continue  # a torn or hand-edited line never breaks the log
-        if isinstance(entry, dict) and {'path', 'who', 'time', 'after'} <= set(entry):
+        if (isinstance(entry, dict) and {'path', 'who', 'time', 'after'} <= set(entry)
+                and isinstance(entry['path'], str) and not generated_timeline(Path(state_root), entry['path'])):
             entries.append(entry)
     return entries
 
@@ -703,8 +726,11 @@ def record(state_root, who, rel, section, op, before, after, keep=DEFAULT_KEEP, 
     return entry
 
 
-def observe(root, state_root, rel, text, *, keep=DEFAULT_KEEP, baseline=False):
+def observe(root: Path, state_root: Path, rel: str, text: str, *,
+            keep: int = DEFAULT_KEEP, baseline: bool = False) -> None:
     """Call with the doc's lock held. A hash that moved with no log line was an outside edit."""
+    if generated_timeline(root, rel):
+        return
     store_object(state_root, text)
     tag = version_tag(text)
     entries = log_by_path(state_root).get(rel)
@@ -769,10 +795,12 @@ def diff_doc(root, names, path, since=None, state_root=None, keep=DEFAULT_KEEP):
                 diff=''.join(difflib.unified_diff(_lines(old), _lines(text), f'{rel} @{since or "(none)"}', f'{rel} @{version_tag(text)}')))
 
 
-def revert_doc(root, names, path, to_tag, *, base_tag=None, merge=False, state_root=None, who='tom', keep=DEFAULT_KEEP):
+def revert_doc(root: Path, names: Sequence[str], path: str | Path, to_tag: str, *, base_tag: str | None = None,
+               merge: bool = False, state_root: Path | None = None, who: str = 'tom',
+               keep: int = DEFAULT_KEEP) -> dict[str, object]:
     """Restore an old version as a new edit: same lock, merge and conflict rules as `edit`, logged."""
     state_root = state_root or root
-    real = resolve_doc(root, names, path, must_exist=False)
+    real = resolve_doc(root, names, path, must_exist=False, writable=True)
     old = load_object(state_root, to_tag)
     rel = relative(root, real)
     with _Lock(root, rel):
@@ -795,7 +823,7 @@ def revert_doc(root, names, path, to_tag, *, base_tag=None, merge=False, state_r
             return dict(path=rel, version=to_tag, merged=False, conflicted=is_conflicted(root, rel),
                         conflicts=len(MARKERS.findall(old)), written=True)
     if base_tag is None:
-        base_tag = version_tag(resolve_doc(root, names, path).read_bytes())
+        base_tag = version_tag(resolve_doc(root, names, path, writable=True).read_bytes())
     return edit_doc(root, names, path, base_tag, old, merge=merge, state_root=state_root, who=who, keep=keep,
                     op='revert', exact=True, to=to_tag)
 
@@ -805,7 +833,8 @@ def revert_doc(root, names, path, to_tag, *, base_tag=None, merge=False, state_r
 VERBS = {'new': 'created', 'edit': 'changed', 'revert': 'reverted', 'resolve': 'resolved conflicts in', 'move': 'moved', 'delete': 'deleted'}
 
 
-def scan_outside(root, names, folder=NOTES, state_root=None, keep=DEFAULT_KEEP, baseline=False):
+def scan_outside(root: Path, names: Sequence[str], folder: str = NOTES, state_root: Path | None = None,
+                 keep: int = DEFAULT_KEEP, baseline: bool = False) -> None:
     """Log saves made outside tmv in `folder`: moved hashes, and files nobody logged yet.
 
     With `baseline` (the first scan) unlogged files are only recorded as seen, not as new.
@@ -815,7 +844,7 @@ def scan_outside(root, names, folder=NOTES, state_root=None, keep=DEFAULT_KEEP, 
     start = root / folder
     if not start.is_dir():
         return
-    for real, text in _walk_docs(root, names, start):
+    for real, text in _walk_docs(root, names, start, include_generated=False):
         rel = relative(root, real)
         with _Lock(root, rel):
             current = real.read_text(encoding='utf-8')

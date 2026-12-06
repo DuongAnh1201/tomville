@@ -59,6 +59,11 @@ def build_parser() -> argparse.ArgumentParser:
     cli_show = cli_commands.add_parser('show', help='show a merged built-in profile and its sources')
     common_options(cli_show)
     cli_show.add_argument('kind')
+    timeline = commands.add_parser('timeline', help='export retained events as Markdown history')
+    common_options(timeline)
+    history_commands = timeline.add_subparsers(dest='timeline_command', required=True)
+    export = history_commands.add_parser('export', help='backfill generated notes/timeline history without duplicates')
+    common_options(export)
     config = commands.add_parser('config', help='read and write user settings')
     common_options(config)
     config_commands = config.add_subparsers(dest='config_command', required=True)
@@ -627,6 +632,13 @@ def main(argv: list[str] | None = None) -> int:
                 ok, detail = telegram.health(settings)
                 output({'ok': ok, 'detail': detail}, args, 'Telegram: ' + detail)
                 return int(not ok)
+            return 0
+        if args.command == 'timeline':
+            from tomville.core.timeline import TimelineStore
+            store = TimelineStore(project, **settings.timeline)
+            added = store.export()
+            output({'exported': added, 'directory': str(store.root / 'notes/timeline')}, args,
+                   f'Exported {added} event(s) to {store.root / "notes/timeline"}')
             return 0
         if args.command == 'status':
             return status_command(args, project, settings)

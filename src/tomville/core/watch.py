@@ -185,7 +185,8 @@ def doc_changes(project: Path, settings: OfficeSettings, *, me: str | None = Non
     temporary.write_text(json.dumps(dict(version=1, offset=offset, draft_offset=draft_offset)))
     temporary.replace(path)
     # What the watching agent wrote itself is not news to it.
-    return ([dict(entry, kind='doc', action=entry['op']) for entry in found if entry['who'] != me]
+    return ([dict(entry, kind='doc', action=entry['op']) for entry in found if entry['who'] != me
+             and not docs.generated_timeline(project, entry['path'])]
             + [entry for entry in saved if entry['who'] != me])
 
 

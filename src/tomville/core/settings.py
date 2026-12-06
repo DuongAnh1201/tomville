@@ -90,6 +90,18 @@ def telegram_settings(table):
     return dict(enabled=False, bot='', id='', approvals=False) | table | {'from': allowed}
 
 
+def timeline_settings(table: object) -> dict[str, int | bool]:
+    if not isinstance(table, dict) or set(table) - {'keep_days', 'markdown'}:
+        raise ValueError('timeline allows only keep_days and markdown')
+    keep = table.get('keep_days', 7)
+    markdown = table.get('markdown', True)
+    if isinstance(keep, bool) or not isinstance(keep, int) or not 1 <= keep <= 365:
+        raise ValueError('timeline.keep_days must be a whole number from 1 to 365')
+    if not isinstance(markdown, bool):
+        raise ValueError('timeline.markdown must be a boolean')
+    return {'keep_days': keep, 'markdown': markdown}
+
+
 @dataclass
 class OfficeSettings(ReaderSettings):
     name: str = ''
@@ -104,6 +116,7 @@ class OfficeSettings(ReaderSettings):
     pets: dict = None
     demo: bool = False
     still: bool = False
+    timeline: dict[str, int | bool] | None = None
     work_categories: bool = False
     categories: dict[str, dict[str, object]] | None = None
     agents: dict = None  # name -> AgentSpec, in ville order
@@ -117,6 +130,7 @@ class OfficeSettings(ReaderSettings):
         super().__post_init__()
         if not isinstance(self.watch, bool):
             raise ValueError('board.watch must be a boolean')
+        self.timeline = timeline_settings(self.timeline if self.timeline is not None else {})
         self.pets = self.pets or {}
         self.agents = self.agents or {}
         from tomville.core.clis import check_user
@@ -166,7 +180,7 @@ def merge_settings(base, updates):
 
 
 def settings_from_data(data: dict[str, object]) -> OfficeSettings:
-    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis', 'categories'):
+    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis', 'categories', 'timeline'):
         if not isinstance(data.get(key, {}), dict):
             raise ValueError(f'{key} must be a TOML table')
     board = data.get('board', {})
@@ -193,7 +207,7 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
         layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
-        work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
+        timeline=data.get('timeline', {}), work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
         docs_roots=tuple(roots), docs_keep=keep, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), clis=data.get('clis', {}), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
     )
 
@@ -242,7 +256,7 @@ def set_key(data, key, value):
 def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions'}
+    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

@@ -81,6 +81,20 @@ In portrait, the sidebar moves under the office floor.
 
 Events from herdr, agents, and the task board are normalized into one schema and appended to `.tomville/events.jsonl`. Tomville evaluates each event for urgency before updating the office. Events that do not need a person update the timeline and office; events that do create a prioritized item in **Needs Attention**. Use ↑/↓ to select an item and Enter to focus its herdr pane or open its issue/PR link. When an agent resumes or a task is resolved, Tomville records a `resolved` event and removes the item.
 
+The startup log is bounded by `[timeline]` settings in the ville (or user config):
+
+```toml
+[timeline]
+keep_days = 7    # whole number, 1–365
+markdown = true # keep the full readable history in notes/timeline/
+```
+
+At startup and at most once an hour, Tomville trims events older than the retention window. Records backing open Needs Attention items remain, along with any resolving records needed to restore the same items. Both plain and categorized events share one append/trim lock; trimming preserves category fields and other extra fields on retained lines.
+
+With Markdown enabled, each event also appears in `notes/timeline/YYYY-MM-DD.md`, grouped by local day and kept in log order. Existing retained events are backfilled before trimming. These files are the full history and are never trimmed. Open the Docs app with `tmv doc`, then **Team notes › timeline**, or use `tmv doc list notes`, `tmv doc read` and search. Messages are escaped; the generated files are read-only through Docs, and do not create doc-change notices or stored versions.
+
+`tmv timeline export` backfills the events still in the JSON log without duplicating archived event IDs (`--json` is supported). It can recover a Markdown write missed after a JSON append. With `markdown = false`, appends and export write no Markdown; trimming drops old resolved events without archiving them. Existing Markdown history remains untouched. The settings also accept `tmv config set timeline.keep_days 14` and `tmv config set timeline.markdown false`.
+
 The flow is **Observe → Decide → Act → Learn**: normalize and store → evaluate urgency → create an Attention item when a person is needed → let the alert policy decide whether to notify → open the relevant pane or task → save the resolution. Configurable alert delivery, timeline filtering, and replay are later phases.
 
 ## How agent status becomes pet behaviour
@@ -680,6 +694,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `send AGENT TEXT` | Prompt another agent and log who sent it (see [Who talks to whom](#who-talks-to-whom)). For agents to use instead of `herdr agent prompt` | `--wait`, `--timeout MS` (passed to herdr) |
 | `status` | Print the team and board once, then exit. Like `claude -p`: no app opens | `--json`, `--watch [SEC]` (reprint every N s), `--agent NAME` |
 | `doctor` | Check the setup and print fixes | `--json` |
+| `timeline export` | Backfill retained events into generated Team notes › timeline history, without duplicates | `--json` |
 | `clis` | List packaged CLI profiles: approvals, feature count, start options, model flag and quit; final row covers any other kind | `--json` |
 | `clis show KIND` | Show the full built-in profile, value sources, resolved hook path and missing-feature reasons | `--json` |
 | `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |

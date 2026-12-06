@@ -299,6 +299,8 @@ Phase 1 follows the workflow in `PhatLocal/12-01-2026_ideas.txt` and Tom's Obser
 - [x] Persistent, severity/wait-time-sorted Needs Attention panel above Team, Board, and Timeline
 - [x] Enter opens the linked issue/PR or focuses the herdr pane; resumed/resolved events clear items and are saved
 - [x] Tests cover blocked → Attention, resumed → cleared, and priority ordering
+- [x] Trim the event log at startup and hourly under the shared plain/categorized writer lock, preserving open Attention and needed resolutions (#180)
+- [x] Full generated Markdown history in Team notes › timeline, idempotent export, read-only Docs access without versions/notices (#180)
 
 **Check:** with recorded events, confirm blocked creates an Attention item, resumed clears it with a saved `resolved` event, and multiple items sort by severity then waiting time. Confirm Enter opens a linked task or focuses a pane.
 

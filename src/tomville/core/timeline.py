@@ -2,14 +2,20 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+import hashlib
+import html
 import json
 import os
 from pathlib import Path
 import re
+import tempfile
+import time
+from urllib.parse import quote, urlsplit
 import uuid
 
 from tomville.core.messages import repo_root
+from tomville.core.locks import file_lock
 from tomville.core.models import (
     AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, BoardOffline,
     BoardOnline, CardChanged, CardRemoved, Column, DocChanged, Event,
@@ -103,12 +109,62 @@ def normalize(event: Event, agents: dict[str, object], board_source='github', *,
     raise TypeError(f'unsupported timeline event: {type(event).__name__}')
 
 
-class TimelineStore:
-    """Append normalized records under the main checkout, including worktrees."""
+def decode_record(data: dict[str, object]) -> TimelineEvent:
+    values = {key: value for key, value in data.items() if key in TimelineEvent.__dataclass_fields__}
+    values.update(time=datetime.fromisoformat(data['time']), type=TimelineType(data['type']),
+                  severity=Severity(data.get('severity', 'info')))
+    return TimelineEvent(**values)
 
-    def __init__(self, project: Path):
+
+def _atomic(path: Path, content: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(dir=path.parent, prefix='.' + path.name + '-')
+    try:
+        with os.fdopen(fd, 'wb') as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(name, path)
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
+def _escaped(text: str) -> str:
+    text = html.escape(' '.join(text.split()), quote=False)
+    return re.sub(r'([\\`*_{}\[\]()#+.!|>~-])', r'\\\1', text)
+
+
+def _marker(record: TimelineEvent) -> str:
+    return '<!-- tmv-event:' + hashlib.sha256(str(record.id).encode()).hexdigest() + ' -->'
+
+
+def _markdown_line(record: TimelineEvent) -> str:
+    stamp = record.time.astimezone().strftime('%H:%M')
+    warning = '⚠ ' if record.severity in (Severity.WARNING, Severity.URGENT, Severity.CRITICAL) else ''
+    text = f'- **{stamp}** · {_escaped(record.agent or record.source)} · {warning}{_escaped(record.type.value)}: {_escaped(record.message)}'
+    if record.task_id:
+        label = _escaped(record.task_id)
+        try:
+            safe_url = record.url and urlsplit(record.url).scheme in ('http', 'https')
+        except ValueError:
+            safe_url = False
+        if safe_url:
+            text += f' · [{label}](' + quote(record.url, safe=':/?&=%#@+') + ')'
+        else:
+            text += ' · ' + label
+    return text + ' ' + _marker(record)
+
+
+class TimelineStore:
+    """One lock/persistence boundary for plain and categorized records, trim and export."""
+
+    def __init__(self, project: Path, *, keep_days: int = 7, markdown: bool = True) -> None:
         self.root = repo_root(Path(project))
         self.path = self.root / LOG
+        self.lock_path = self.path.with_suffix('.lock')
+        self.keep_days = keep_days
+        self.markdown = markdown
+        self._last_trim: float | None = None
 
     def read(self) -> list[TimelineEvent]:
         if not self.path.exists():
@@ -117,28 +173,99 @@ class TimelineStore:
         with self.path.open(encoding='utf-8') as stream:
             for line in stream:
                 try:
-                    data = json.loads(line)
-                    data['time'] = datetime.fromisoformat(data['time'])
-                    data['type'] = TimelineType(data['type'])
-                    data['severity'] = Severity(data.get('severity', 'info'))
-                    records.append(TimelineEvent(**{key: value for key, value in data.items()
-                                                    if key in TimelineEvent.__dataclass_fields__}))
-                except (ValueError, TypeError, KeyError):
+                    records.append(decode_record(json.loads(line)))
+                except (ValueError, TypeError, KeyError, AttributeError):
                     continue
         return records
 
     def append(self, record: TimelineEvent) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         data = asdict(record)
-        data['time'] = record.time.isoformat()
-        data['type'] = record.type.value
-        data['severity'] = record.severity.value
+        data.update(time=record.time.isoformat(), type=record.type.value, severity=record.severity.value)
+        self.append_data(data)
+
+    def append_data(self, data: dict[str, object]) -> None:
         line = (json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n').encode('utf-8')
-        descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-        try:
-            os.write(descriptor, line)
-        finally:
-            os.close(descriptor)
+        with file_lock(self.lock_path, timeout=10):
+            descriptor = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            with os.fdopen(descriptor, 'ab') as stream:
+                stream.write(line)
+            if self.markdown:
+                self._export_records([decode_record(data)])
+
+    def _export_records(self, records: list[TimelineEvent]) -> int:
+        days: dict[str, list[TimelineEvent]] = {}
+        for record in records:
+            days.setdefault(record.time.astimezone().date().isoformat(), []).append(record)
+        added = 0
+        for day, events in days.items():
+            path = self.root / 'notes/timeline' / f'{day}.md'
+            if not path.resolve().is_relative_to(self.root.resolve()):
+                raise ValueError('timeline Markdown path is outside the project')
+            text = path.read_text(encoding='utf-8') if path.exists() else f'# Timeline {day}\n\n'
+            lines = text.splitlines()
+            known = {match.group(): index for index, line in enumerate(lines)
+                     if (match := re.search(r'<!-- tmv-event:[a-f0-9]{64} -->', line))}
+            # Insert missing history before its next known event, preserving archived
+            # records no longer in events.jsonl and the JSON log's append order.
+            anchor = len(lines)
+            changed = False
+            for record in reversed(events):
+                marker = _marker(record)
+                if marker in known:
+                    anchor = next(i for i, line in enumerate(lines) if marker in line)
+                else:
+                    lines.insert(anchor, _markdown_line(record))
+                    known[marker] = anchor
+                    changed = True
+                    added += 1
+            if changed:
+                _atomic(path, ('\n'.join(lines) + '\n').encode('utf-8'))
+        return added
+
+    def export(self) -> int:
+        if not self.markdown:
+            return 0
+        with file_lock(self.lock_path, timeout=10):
+            return self._export_records(self.read())
+
+    def maintain(self) -> int:
+        now = time.monotonic()
+        if self._last_trim is not None and now - self._last_trim < 3600:
+            return 0
+        removed = self.trim()
+        self._last_trim = now
+        return removed
+
+    def trim(self, *, now: datetime | None = None) -> int:
+        cutoff = (now or datetime.now(timezone.utc)).astimezone(timezone.utc) - timedelta(days=self.keep_days)
+        with file_lock(self.lock_path, timeout=10):
+            if not self.path.exists():
+                return 0
+            lines = self.path.read_bytes().splitlines(keepends=True)
+            parsed: dict[int, TimelineEvent] = {}
+            rules = AttentionRules()
+            closed: dict[str, int] = {}
+            for index, line in enumerate(lines):
+                try:
+                    record = decode_record(json.loads(line))
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    continue
+                parsed[index] = record
+                for item in rules.apply(record):
+                    closed[item.id] = index
+            if self.markdown:
+                self._export_records(list(parsed.values()))
+            keep = {i for i, record in parsed.items() if record.time.astimezone(timezone.utc) >= cutoff
+                    or record.id in rules.items}
+            # An old resolver can close a newer retained trigger (timestamps may
+            # arrive out of order). Retain that resolver to prevent ghost attention.
+            keep.update(closed[parsed[i].id] for i in list(keep) if parsed[i].id in closed)
+            keep.update(set(range(len(lines))) - parsed.keys())  # preserve opaque future/malformed lines
+            result = b''.join(line for i, line in enumerate(lines) if i in keep)
+            removed = len(lines) - len(keep)
+            if removed:
+                _atomic(self.path, result)
+            return removed
 
 
 class AttentionRules:
