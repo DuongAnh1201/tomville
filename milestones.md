@@ -7,7 +7,7 @@ The project has two parts:
 | Part | What | Team shapes |
 | --- | --- | --- |
 | **1. Fundamentals** | Everything needed for a real, usable office: live herdr data, movement, sprites, messages, CLI, install | Lead + workers, pipeline |
-| **2. More shapes and polish** | The other team shapes, custom pets, themes, publishing, web UI | Pair/reviewer, fan-out, peer group, across machines |
+| **2. More shapes and polish** | The other team shapes, custom pets, themes, publishing, web UI | Pair/reviewer, fan-out, peer group, across machines, multi-agent teams (several teams, mixed shapes) |
 
 Part 2 starts only after Part 1 is done.
 
@@ -335,11 +335,26 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 **Done:** 2026-12-04 · PR #154. Accepted by Tom after using the app himself ("it's good for now"). Not every step of the Check above was run live; the merge, clash, history and draft paths are covered by the tests in #127–#132 and #146.
 
+## M23 · Multi-agent teams
+
+Teams beyond one lead with its workers (Tom, 2026-12-05, #213). The office has drawn a pipeline since M5, but automatic setup (`tmv new`, `tmv up`) builds only the lead shape (M7). This milestone opens setup to the pipeline first. Then it adds villes with several teams. The first two tasks are for 1.0.0 (#195). The last two need Tom's go before anyone builds them. Decisions: [idea.md](idea.md#multi-agent-teams-m23).
+
+- [ ] Pipeline teams in automatic setup: `tmv new` asks each stage's kind, model and place (`tab` by default: stages share the checkout), `tmv up` and `tmv down` start and stop them, the caller's pane stays the user's (#212, codex1)
+- [ ] Pipeline teams in the Workspace UI: stations and the conveyor belt; the four rooms are for the lead shape (#211, claude2)
+- [ ] Several teams in one ville: each team has its own lead and workers, with a lead over the leads; one room per team, messages between teams go through their leads, and the board can be filtered by team
+- [ ] Mixed shapes: a lead team and a pipeline in the same ville, for example a lead team handing finished work to a test pipeline
+
+**Check:**
+- `tmv new` a two-stage pipeline (`planner` claude, `coder` codex) in a scratch project, then `tmv up`: both start, the office shows them on the belt in both UIs, and `tmv send coder "…"` moves the card along. `tmv down` stops them.
+- Later tasks: a ville with two lead teams shows two rooms, and a message from one lead to the other walks between them.
+
 ---
 
 ## Changes
 
 Notes about changes to the plan, newest first.
+
+- 2026-12-05: M23 Multi-agent teams added at Tom's request (#213). Pipeline teams in automatic setup (#212) and in the Workspace UI (#211) are for 1.0.0; several teams in one ville and mixed shapes come later, after Tom's go. M22 is the Windows milestone (PR #201, still open). This lifts M7's "lead shape only for now" for the pipeline.
 
 - 2026-12-05: M20 Agent colours and work categories added at Tom's decision (#183), reworking #117: categories as data (built-in schemes per team shape, `[categories]` in the ville) through an adapter, `core/models.py` unchanged, `work_categories` off by default; agent colours from `[pets.NAME] color`. Issues #181 (codex1), #182 (claude2). M13's "per-agent colours" starts here. The rest of the UI2 work (#115, #120, #121, #125) comes later as options, after Tom's go.
 - 2026-12-04: M21 Docs app done, accepted by Tom (#153). Not released to PyPI yet at Tom's request; install from GitHub for the app.
