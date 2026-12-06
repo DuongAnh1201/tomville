@@ -164,19 +164,36 @@ def first_prompt(spec: AgentSpec, lead: str, specs: dict[str, AgentSpec], projec
     return f'Read {rules}. Your lead is {lead}. Work in your own worktree when assigned work; use tmv task and tmv send. Wait for the lead’s nudge.'
 
 
-def make_place(project, spec, lead_pane, previous_pane=None):
+def worktree_path(project: Path, name: str) -> Path:
+    """The project-local checkout shared by worker placement and diagnostics."""
+    return project / '.tomville' / 'worktrees' / name
+
+
+def make_place(project: Path, spec: AgentSpec, lead_pane: str | None,
+               previous_pane: str | None = None) -> dict[str, str | None]:
     if spec.place == 'worktree':
         listing = run_command(['git', 'worktree', 'list', '--porcelain'], project)
         existing = None
         for block in listing.split('\n\n'):
             if f'branch refs/heads/{spec.worktree_branch}' in block.splitlines():
                 existing = next(line[9:] for line in block.splitlines() if line.startswith('worktree '))
-        args = ['worktree', 'open', '--path', existing] if existing else ['worktree', 'create', '--branch', spec.worktree_branch]
+        path = worktree_path(project, spec.name)
+        if not existing:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        args = (['worktree', 'open', '--path', existing] if existing else
+                ['worktree', 'create', '--branch', spec.worktree_branch, '--path', str(path)])
         result = herdr(project, *args, '--cwd', str(project), '--label', spec.name, '--no-focus')
     elif spec.place == 'pane':
         if not lead_pane:
             raise ValueError('cannot split a pane before the lead is available')
-        result = herdr(project, 'pane', 'split', previous_pane or lead_pane, '--direction', 'down' if previous_pane else 'right', '--cwd', str(project), '--no-focus')
+        path = worktree_path(project, spec.name)
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            branch = spec.worktree_branch
+            exists = run_command(['git', 'branch', '--list', branch], project)
+            checkout = [branch] if exists else ['-b', branch]
+            run_command(['git', 'worktree', 'add', str(path), *checkout], project)
+        result = herdr(project, 'pane', 'split', previous_pane or lead_pane, '--direction', 'down' if previous_pane else 'right', '--cwd', str(path), '--no-focus')
     else:  # a lead configured `here` starts in a tab when invoked in a shell
         result = herdr(project, 'tab', 'create', '--cwd', str(project), '--label', spec.name, '--no-focus')
     pane = result.get('root_pane') or result.get('pane')

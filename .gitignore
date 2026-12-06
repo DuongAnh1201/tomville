@@ -17,3 +17,4 @@ dist/
 .tomville/watch-docs.json
 
 .tomville/doc-drafts/
+.tomville/worktrees/
