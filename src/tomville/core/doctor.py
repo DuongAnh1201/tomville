@@ -23,8 +23,8 @@ def profile_checks(settings: OfficeSettings) -> list[dict[str, object]]:
     for name, spec in settings.agents.items():
         profile = clis.profile_for(spec.kind, settings.clis)
         source = clis.profile_source(spec.kind, settings.clis)
-        on = [feature for hook, feature in clis.FEATURES.items() if hook in profile.events]
-        off = [feature for hook, feature in clis.FEATURES.items() if hook not in profile.events]
+        on = [feature for hook, feature in clis.FEATURES.items() if hook in profile.events and (profile.verified or hook not in clis.VERIFIED_HOOKS)]
+        off = [feature for hook, feature in clis.FEATURES.items() if hook not in profile.events or (not profile.verified and hook in clis.VERIFIED_HOOKS)]
         start = ' '.join(profile.start_args) or 'none'
         model = (f'{profile.model_flag} {spec.model}' if profile.model_flag else f'not passed ({spec.kind} takes no model flag): {spec.model}'
                  ) if spec.model else 'CLI default'

@@ -4,6 +4,7 @@ import json
 import random
 import subprocess
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,14 @@ from tomville.core.messages import LogFollower, append, claude_hook, log_path, p
 from tomville.core.models import Agent, Message, MessageSent, Status
 from tomville.core.settings import ReaderSettings
 from tomville.core.world import World
+
+
+@pytest.fixture(autouse=True)
+def isolated_hook_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / 'claude-config'))
+    monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex-home'))
+    monkeypatch.setenv('TOMVILLE_CONFIG', str(tmp_path / 'global.toml'))
 
 
 def msg(sender, to, text, via='send'):
@@ -56,28 +65,74 @@ def test_follower_waits_for_a_half_written_line(tmp_path):
     ('herdr agent list; herdr agent read codex1', []),
     ('echo "herdr agent prompt fake text"', []),
 ])
-def test_prompts_in_shell_commands(command, found):
+def test_prompts_in_shell_commands(command: str, found: list[tuple[str, str]]) -> None:
     assert prompts_in(command) == found
 
 
-def test_claude_hook_logs_into_the_main_repo_from_a_worktree(tmp_path, monkeypatch):
+def test_hook_refuses_from_worktree(tmp_path: Path) -> None:
     repo = git_repo(tmp_path / 'repo')
+    (repo / '.tomville').mkdir()
+    (repo / '.tomville/ville.toml').write_text('')
     worktree = tmp_path / 'wt'
     subprocess.run(['git', '-C', str(repo), 'worktree', 'add', '-q', '-b', 'w', str(worktree)], check=True)
     assert repo_root(worktree) == repo
-    monkeypatch.setattr(messages, 'sender_name', lambda: 'claude')
+    out = io.StringIO()
     payload = {'tool_name': 'Bash', 'cwd': str(worktree), 'tool_input': {'command': 'herdr agent prompt codex1 "Take #2"'}}
-    assert claude_hook(io.StringIO(json.dumps(payload))) == 0
-    [line] = log_path(repo).read_text().splitlines()
-    assert json.loads(line) | {'time': None} == {'time': None, 'from': 'claude', 'to': 'codex1', 'text': 'Take #2', 'via': 'hook'}
-    assert not log_path(worktree).exists()
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert json.loads(out.getvalue())['hookSpecificOutput']['permissionDecision'] == 'deny'
+    assert not log_path(repo).exists() and not log_path(worktree).exists()
 
 
-def test_claude_hook_never_fails(tmp_path):
-    assert claude_hook(io.StringIO('not json')) == 0
-    other_tool = {'tool_name': 'Edit', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt a b'}}
-    assert claude_hook(io.StringIO(json.dumps(other_tool))) == 0
+@pytest.mark.parametrize('command', [
+    'herdr agent prompt codex1 "x"',
+    'herdr --machine tablet agent prompt codex1 "x"',
+    'herdr --machine=tablet agent prompt codex1 "x"',
+    'echo ok; herdr agent prompt codex1 "x"',
+    'echo ok && herdr agent prompt codex1 "x"',
+    '  herdr  agent\tprompt codex1 "x"',
+    'herdr agent prompt',
+])
+@pytest.mark.parametrize('kind', ['claude', 'codex'])
+def test_prompt_guard_denies(tmp_path: Path, command: str, kind: str) -> None:
+    (tmp_path / '.tomville').mkdir()
+    (tmp_path / '.tomville/ville.toml').write_text('')
+    out = io.StringIO()
+    payload = {'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': command}}
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out, kind=kind) == 0
+    decision = json.loads(out.getvalue())['hookSpecificOutput']
+    assert decision['hookEventName'] == 'PreToolUse' and decision['permissionDecision'] == 'deny'
+    assert ('tmv send codex1 x' if command != 'herdr agent prompt' else 'tmv send TARGET TEXT') in decision['permissionDecisionReason']
     assert not log_path(tmp_path).exists()
+
+
+@pytest.mark.parametrize('command', [
+    'tmv send codex1 "x"', 'herdr agent list', 'herdr agent read codex1',
+    'herdr agent start codex1', 'herdr pane list',
+    'echo "herdr agent prompt codex1 x"', 'echo "text; herdr agent prompt codex1 x"',
+    "echo 'text && herdr agent prompt codex1 x'", '# herdr agent prompt codex1 x',
+    'echo ok # text; herdr agent prompt codex1 x', 'herdr agent prompt "unterminated',
+])
+def test_prompt_guard_allows_other_commands(tmp_path: Path, command: str) -> None:
+    (tmp_path / '.tomville').mkdir()
+    (tmp_path / '.tomville/ville.toml').write_text('')
+    out = io.StringIO()
+    payload = {'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': command}}
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert out.getvalue() == '' and not log_path(tmp_path).exists()
+
+
+@pytest.mark.parametrize('payload', ['not json', 'null', '[]', '{"tool_name":"Bash","tool_input":null}'])
+def test_claude_hook_never_fails(payload: str) -> None:
+    out = io.StringIO()
+    assert claude_hook(io.StringIO(payload), out=out) == 0
+    assert out.getvalue() == ''
+
+
+def test_guard_outside_ville_allows(tmp_path: Path) -> None:
+    out = io.StringIO()
+    payload = {'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt a b'}}
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert out.getvalue() == ''
 
 
 def test_send_logs_only_after_herdr_accepts(tmp_path, monkeypatch):
@@ -170,3 +225,30 @@ def test_events_panel_shows_who_sent_what(tmp_path):
     lines = asyncio.run(run())
     assert any(line.endswith('claude → codex1: Fix the login test') for line in lines)
     assert any(line.endswith('? → claude2: Take #4') for line in lines)
+
+
+def test_claude_deny_contract_and_rules(tmp_path: Path) -> None:
+    from tomville.core import ville
+    from tomville.core.settings import load_settings
+
+    contracts = json.loads((Path(__file__).parent / 'fixtures/claude_hook_contracts.json').read_text())
+    (tmp_path / '.tomville').mkdir()
+    (tmp_path / '.tomville/ville.toml').write_text('')
+    payload = dict(contracts['pre-tool-use'], cwd=str(tmp_path))
+    out = io.StringIO()
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert json.loads(out.getvalue()) == contracts['pre-tool-use-deny']
+    assert 'direct `herdr agent prompt` is refused' in ville.rules_text(load_settings(tmp_path))
+    readme = (Path(__file__).parents[1] / 'README.md').read_text()
+    assert 'Direct prompts are refused' in readme
+
+
+def test_prompt_guard_internal_error_allows(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken_repo(cwd: Path) -> Path:
+        raise OSError('fixture failure')
+
+    monkeypatch.setattr(messages, 'repo_root', broken_repo)
+    payload = {'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'herdr agent prompt a b'}}
+    out = io.StringIO()
+    assert claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert out.getvalue() == '' and not log_path(tmp_path).exists()

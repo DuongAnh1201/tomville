@@ -1,4 +1,4 @@
-"""Who talks to whom: the message log, `tmv send`, and the Claude Code hook.
+"""Who talks to whom: the message log, `tmv send`, and the direct-prompt guard.
 
 herdr doesn't record who sent a prompt, so Tomville logs it itself in
 `<repo>/.tomville/messages.jsonl`, one JSON line per message. The log always lives
@@ -10,7 +10,6 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import re
 import shlex
 import subprocess
 
@@ -19,6 +18,7 @@ import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import TextIO
 
 from tomville.core.models import Message
 
@@ -117,39 +117,86 @@ def send(project: Path, to: str, text: str, wait: bool = False, timeout: int | N
     return result.stdout.strip()
 
 
-PROMPT = re.compile(r'(?:^|[;&|]\s*)herdr\s+(?:--\S+\s+\S+\s+)*agent\s+prompt\s')
-
-
-def prompts_in(command: str) -> list[tuple[str, str]]:
-    """(target, text) for each `herdr agent prompt TARGET TEXT` in a shell command."""
-    found = []
-    for match in PROMPT.finditer(command):
-        try:
-            words = shlex.split(command[match.end():], comments=True)
-        except ValueError:
+def direct_prompts(command: str) -> list[list[str]]:
+    """Arguments of direct prompt commands, splitting only unquoted shell separators."""
+    segments: list[str] = []
+    start = 0
+    quote = ''
+    escaped = False
+    comment = False
+    for index, char in enumerate(command):
+        if comment:
+            if char != '\n':
+                continue
+            comment = False
+        elif escaped:
+            escaped = False
             continue
-        words = [w for w in words if not w.startswith('-')]
-        if len(words) >= 2:
-            found.append((words[0], words[1]))
+        elif char == '\\' and quote != "'":
+            escaped = True
+            continue
+        elif quote:
+            if char == quote:
+                quote = ''
+            continue
+        elif char in "\"'":
+            quote = char
+            continue
+        elif char == '#' and (index == 0 or command[index - 1].isspace()):
+            comment = True
+            continue
+        if char in ';&|\n':
+            segments.append(command[start:index])
+            start = index + 1
+    segments.append(command[start:])
+    found: list[list[str]] = []
+    for segment in segments:
+        words = shlex.split(segment, comments=True)
+        if not words or words.pop(0) != 'herdr':
+            continue
+        while words and words[0].startswith('--'):
+            option = words.pop(0)
+            if '=' not in option:
+                if not words:
+                    break
+                words.pop(0)
+        if words[:2] == ['agent', 'prompt']:
+            found.append(words[2:])
     return found
 
 
-def claude_hook(stdin=None) -> int:
-    """Claude Code PreToolUse hook: log direct `herdr agent prompt` calls.
+def prompts_in(command: str) -> list[tuple[str, str]]:
+    """Parsed (target, text) pairs in direct prompt commands."""
+    return [(args[0], args[1]) for args in direct_prompts(command) if len(args) >= 2]
 
-    Never blocks the tool call and prints nothing, whatever goes wrong.
-    """
+
+def claude_hook(stdin: TextIO | None = None, *, out: TextIO | None = None, kind: str = 'claude') -> int:
+    """Refuse direct prompts in a ville; malformed input and all errors fail open."""
+    from tomville.core import clis
+    from tomville.core.settings import load_settings
+
     try:
+        profile = clis.load(kind)
+        if not profile.verified or 'prompt-log' not in profile.events or profile.answer_format != 'claude-json':
+            return 0
         data = json.load(stdin or sys.stdin)
         if data.get('tool_name') != 'Bash':
             return 0
-        found = prompts_in(data.get('tool_input', {}).get('command', ''))
+        found = direct_prompts(data.get('tool_input', {}).get('command', ''))
         if not found:
             return 0
-        project = repo_root(Path(data.get('cwd') or os.getcwd()))
-        sender = sender_name()
-        for to, text in found:
-            append(project, Message(datetime.now(timezone.utc), sender, to, text, 'hook'))
-    except Exception:  # a broken hook must never stop Claude
+        cwd = Path(data.get('cwd') or os.getcwd()).resolve()
+        candidates = [cwd, *cwd.parents, repo_root(cwd)]
+        project = next((path for path in candidates if (path / '.tomville/ville.toml').is_file()), None)
+        if project is None:
+            return 0
+        load_settings(project)  # Invalid ville configuration also fails open.
+        args = found[0]
+        replacement = shlex.join(['tmv', 'send', *args[:2]]) if len(args) >= 2 else 'tmv send TARGET TEXT'
+        reason = f'Direct herdr prompts are refused in this ville: run {replacement} instead (it logs the message once).'
+        response = {'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                           'permissionDecisionReason': reason}}
+        print(json.dumps(response), file=out or sys.stdout)
+    except Exception:  # A broken hook must never stop unrelated tool calls.
         pass
     return 0

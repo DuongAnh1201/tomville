@@ -267,6 +267,7 @@ Optional, one bot per ville, lead + workers only for now. Design: `tomville-tele
 - [x] Gate approval/dialog hooks on built-in profile verification and add the lead-only record-only probe with backup/restoration and killed-probe cleanup (#161; offline fixtures and scratch CLI Check passed, live Check pending)
 - [x] Read-only `tmv clis` / `clis show KIND` with JSON, inherited-value sources, resolved hook paths and packaged profile discovery (#164; checkout and installed-wheel Checks passed for all 11 kinds)
 - [x] Print shared CLI setup notes once per kind with all agent names; retain per-agent feature gaps (#167; isolated scratch setup Check passed)
+- [x] Refuse direct agent prompts through verified Claude/Codex hooks; send through `tmv send` and log only after delivery (#188; offline scratch setup Check passed, live Check pending)
 - [x] Setup answers build each agent's CLI profile: kinds without a built-in file are asked for start options and `--model`, saved as `[clis.KIND]` (no hooks allowed there); `tmv setup cli AGENT` redoes them; `tmv doctor` lists each agent's profile source and features (#159; live start pending)
 - [x] A CLI file for every kind `tmv new` offers (gemini, cursor, opencode, copilot, pi, amp, grok, qwen, kimi): documented basics only, each value with its source, no hooks, `[missing]` reasons for `tmv setup` / `tmv up` (#163; live quit/model check pending)
 

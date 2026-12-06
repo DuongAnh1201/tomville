@@ -67,14 +67,14 @@ def unverify(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
     monkeypatch.setattr(clis, 'load', changed)
 
 
-def test_unverified_install_skips_answers_but_keeps_logging_stop_and_notices(
+def test_unverified_install_skips_answers_and_guard_but_keeps_notices(
         project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     unverify(monkeypatch, 'claude')
     target = ville.claude_settings_path()
     assert ville.install_hook(target) == 'added'
     data = json.loads(target.read_text())['hooks']
     assert 'PermissionRequest' not in data
-    assert len(data['PreToolUse']) == 1 and data['PreToolUse'][0]['matcher'] == 'Bash'
+    assert 'PreToolUse' not in data
     assert 'Stop' in data and 'PermissionDenied' in data
     notices = ville.hook_notices(load_settings(project))
     assert any('approval routing unavailable (hooks not verified' in line for line in notices)
@@ -274,7 +274,7 @@ def test_setup_removes_stale_unverified_answer_handlers(
     assert ville.install_hook(target) == 'updated'
     text = target.read_text()
     assert 'tmv hook permission-request' not in text and 'tmv hook ask-user-question' not in text
-    assert 'tmv hook stop' in text and ville.HOOK_MARKER in text
+    assert 'tmv hook stop' in text and ville.HOOK_MARKER not in text
 
 
 def test_report_needs_permission_event_not_just_stop(project: Path) -> None:
@@ -287,20 +287,15 @@ def test_report_needs_permission_event_not_just_stop(project: Path) -> None:
         probe.restore(directory)
 
 
-def test_unverified_prompt_logging_still_works(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unverified_prompt_guard_allows(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tomville.core import messages
 
     unverify(monkeypatch, 'claude')
-
-    def sender() -> str:
-        return 'boss'
-
-    monkeypatch.setattr(messages, 'sender_name', sender)
     payload = {'cwd': str(project), 'tool_name': 'Bash',
-               'tool_input': {'command': 'herdr agent prompt probe-target "fixture log"'}}
-    assert messages.claude_hook(io.StringIO(json.dumps(payload))) == 0
-    entries = messages.LogFollower(messages.log_path(project)).read_new()
-    assert len(entries) == 1 and entries[0].via == 'hook'
+               'tool_input': {'command': 'herdr agent prompt probe-target "fixture"'}}
+    out = io.StringIO()
+    assert messages.claude_hook(io.StringIO(json.dumps(payload)), out=out) == 0
+    assert out.getvalue() == '' and not messages.log_path(project).exists()
 
 
 def test_cli_probe_interactive_dispatch(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -341,3 +336,17 @@ def test_ville_cannot_set_verified(project: Path, kind: str) -> None:
     (project / '.tomville/ville.toml').write_text(f'[clis.{kind}]\nverified = true\n')
     with pytest.raises(ValueError, match='unknown key verified'):
         load_settings(project)
+
+
+def test_doctor_reports_prompt_refusal_off_when_unverified(
+        project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from tomville.core.doctor import profile_checks
+
+    settings = load_settings(project)
+    before = str(profile_checks(settings)[0]['detail'])
+    assert 'refuse direct prompts' in before.split('off:')[0]
+    unverify(monkeypatch, 'claude')
+    after = str(profile_checks(settings)[0]['detail'])
+    assert 'refuse direct prompts' in after.split('off:')[1]
+    assert any('refuse direct prompts unavailable (hooks not verified' in line
+               for line in ville.hook_notices(settings))

@@ -585,7 +585,7 @@ def main(argv: list[str] | None = None) -> int:
             return probe.record(args.probe_project, args.kind, args.run, args.feature, sys.stdin)
         if args.name == 'claude-pre-tool-use':
             from tomville.core.messages import claude_hook
-            return claude_hook()
+            return claude_hook(kind=args.kind or 'claude')
         from tomville.core.approvals import hook
         return hook(args.name)
     project = args.project.expanduser().resolve()

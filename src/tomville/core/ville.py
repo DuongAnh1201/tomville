@@ -28,7 +28,7 @@ from tomville.core.sprites import available_pets
 MIN_CHECK_SECONDS = 10  # as in ReaderSettings
 VILLE = Path('.tomville') / 'ville.toml'
 RULES_START, RULES_END = '<!-- tomville:start -->', '<!-- tomville:end -->'
-HOOK_COMMAND = 'd=$(cat); case "$d" in *"agent prompt"*) printf %s "$d" | tmv hook claude-pre-tool-use;; esac; exit 0'
+HOOK_COMMAND = 'tmv hook claude-pre-tool-use'
 HOOK_MARKER = 'tmv hook claude-pre-tool-use'
 # Tomville's hooks, in the order they are written: (marker that finds our entry, command, timeout).
 # Which of them a CLI gets, and under which event and matcher, comes from its clis/<kind>.toml.
@@ -314,7 +314,7 @@ def rules_text(settings: OfficeSettings) -> str:
         '',
         'This project runs as a Tomville team office. The rules for agents:',
         '',
-        '- To prompt another agent, run `tmv send AGENT "text"`, not `herdr agent prompt`: it logs who sent the message.',
+        '- To prompt another agent, run `tmv send AGENT "text"`; direct `herdr agent prompt` is refused. `tmv send` logs the message once after delivery.',
     ]
     if settings.source == 'github' and settings.watch:
         lines += [
@@ -441,15 +441,16 @@ def install_hooks(path: Path, kinds: Sequence[str]) -> str:
         raise ValueError(f'{path} does not look like {", ".join(kinds)} hook settings')
     before = json.dumps(data, sort_keys=True)
     definitions = list(dict.fromkeys(
-        (profile.events[hook].event, profile.events[hook].matcher, marker, command, timeout)
+        (profile.events[hook].event, profile.events[hook].matcher, marker,
+         command + (f' --kind {profile.kind}' if hook == 'prompt-log' and profile.kind != 'claude' else ''), timeout)
         for profile in profiles for hook, (marker, command, timeout) in TOMVILLE_HOOKS.items() if hook in profile.events
-        and (profile.verified or hook not in clis.ANSWER_HOOKS)))
+        and (profile.verified or hook not in clis.VERIFIED_HOOKS)))
     owned = any(marker in before for _, _, marker, _, _ in definitions)
-    # Remove stale answer handlers after a profile loses verification. A verified
+    # Remove stale answer/guard handlers after a profile loses verification. A verified
     # profile sharing this file may still need the same event/command.
     disabled = {(profile.events[hook].event, TOMVILLE_HOOKS[hook][0])
                 for profile in profiles if not profile.verified
-                for hook in clis.ANSWER_HOOKS if hook in profile.events}
+                for hook in clis.VERIFIED_HOOKS if hook in profile.events}
     enabled = {(event, marker) for event, _, marker, _, _ in definitions}
     for event, marker in disabled - enabled:
         entries = data.get('hooks', {}).get(event, [])
@@ -523,7 +524,7 @@ def hook_notices(settings: OfficeSettings) -> list[str]:
                      for hook, feature in clis.FEATURES.items() if hook in used and hook not in profile.events)
         if not profile.verified:
             lines.extend(f'{label}: {clis.FEATURES[hook]} unavailable (hooks not verified; run tmv setup probe {kind})'
-                         for hook in clis.ANSWER_HOOKS if hook in used and hook in profile.events)
+                         for hook in clis.VERIFIED_HOOKS if hook in used and hook in profile.events)
     agents_by_kind: dict[str, list[str]] = {}
     for name, spec in settings.agents.items():
         agents_by_kind.setdefault(spec.kind, []).append(name)

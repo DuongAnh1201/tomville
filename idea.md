@@ -170,6 +170,8 @@ repo = ""                # empty = the project's git remote
 
 ## Who talks to whom
 
+**Decision 2026-12-05 (#188):** agents prompt each other only through `tmv send`, which logs once after delivery. Verified Claude and Codex PreToolUse hooks now refuse direct `herdr agent prompt` with a `tmv send` replacement instead of logging before execution. Codex 0.171.0 supports the deny decision and returns its reason to the model. Other commands remain allowed; errors fail open; unverified kinds get no guard. Earlier log-only notes below describe the previous behavior.
+
 herdr shows *what* each agent is doing, but not *who sent a prompt to whom*: the reply goes only to the sender, and the event stream has no "prompt sent" event or sender field (checked in the API schema). So Tomville keeps its own message log, `.tomville/messages.jsonl`:
 
 | Way | How | Reliable? |

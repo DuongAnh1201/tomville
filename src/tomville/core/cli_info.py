@@ -28,7 +28,7 @@ def describe(kind: str) -> dict[str, object]:
     for hook, feature in clis.FEATURES.items():
         if hook not in profile.events:
             missing[hook] = profile.missing.get(hook, f'{feature} unavailable')
-        elif hook in clis.ANSWER_HOOKS and not profile.verified:
+        elif hook in clis.VERIFIED_HOOKS and not profile.verified:
             missing[hook] = f'{feature} unavailable (hooks not verified; run tmv setup probe {kind})'
     path = profile.hooks_path()
     return {'kind': kind, 'source_file': str(own_file if has_file else default_file),

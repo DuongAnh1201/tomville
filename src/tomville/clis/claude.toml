@@ -11,6 +11,7 @@ quit_command = "/quit"
 
 # Tomville hook -> the CLI's event, and its matcher when it has one.
 [events]
+# Legacy feature key: refuses direct prompts; never logs them.
 prompt-log = { event = "PreToolUse", matcher = "Bash" }
 ask-user-question = { event = "PreToolUse", matcher = "AskUserQuestion" }
 permission-request = { event = "PermissionRequest", matcher = "*" }

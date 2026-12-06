@@ -154,8 +154,8 @@ def test_rules_are_created_appended_and_refreshed(tmp_path: Path) -> None:
     assert agents.count(ville.RULES_START) == 1 and 'TASKS.md' in agents and 'tmv task' not in agents  # replaced in place
 
 
-def test_hook_matches_the_one_in_claude_settings():
-    assert ville.HOOK_COMMAND == 'd=$(cat); case "$d" in *"agent prompt"*) printf %s "$d" | tmv hook claude-pre-tool-use;; esac; exit 0'
+def test_hook_matches_the_one_in_claude_settings() -> None:
+    assert ville.HOOK_COMMAND == 'tmv hook claude-pre-tool-use'
 
 
 def test_hook_added_kept_and_updated(tmp_path):

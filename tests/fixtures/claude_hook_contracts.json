@@ -3,5 +3,21 @@
   "permission-request": {"session_id":"fixture-session","cwd":"/fixture/project","permission_mode":"default","hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{"command":"uv run pytest","description":"Run tests"}},
   "permission-denied": {"session_id":"fixture-session","cwd":"/fixture/project","permission_mode":"auto","hook_event_name":"PermissionDenied","tool_use_id":"fixture-tool","tool_name":"Bash","tool_input":{"command":"gh pr merge 69 --squash"},"reason":"Auto mode could not evaluate this action and is blocking it for safety"},
   "ask-user-question": {"session_id":"fixture-session","cwd":"/fixture/project","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion","tool_use_id":"fixture-question","tool_input":{"questions":[{"question":"Which framework?","header":"Framework","options":[{"label":"React","description":"Component library"},{"label":"Vue","description":"Progressive framework"}],"multiSelect":false},{"question":"Which checks?","header":"Checks","options":[{"label":"Tests","description":"Run pytest"},{"label":"Lint","description":"Check formatting"}],"multiSelect":true}]}},
-  "stop": {"session_id":"fixture-session","cwd":"/fixture/project","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"**Ready** to run `pytest` with *all checks*?"}
+  "stop": {"session_id":"fixture-session","cwd":"/fixture/project","hook_event_name":"Stop","stop_hook_active":false,"last_assistant_message":"**Ready** to run `pytest` with *all checks*?"},
+  "pre-tool-use-deny": {
+    "hookSpecificOutput": {
+      "hookEventName": "PreToolUse",
+      "permissionDecision": "deny",
+      "permissionDecisionReason": "Direct herdr prompts are refused in this ville: run tmv send worker 'Check the tests' instead (it logs the message once)."
+    }
+  },
+  "pre-tool-use": {
+    "hook_event_name": "PreToolUse",
+    "tool_name": "Bash",
+    "cwd": "/fixture/project",
+    "tool_input": {
+      "command": "herdr agent prompt worker 'Check the tests'"
+    }
+  },
+  "pre-tool-use-source": "https://code.claude.com/docs/en/hooks#pretooluse-decision-control"
 }

@@ -274,7 +274,7 @@ herdr shows what each agent is doing, but not who sent a prompt to whom: when th
 | Way | How it works | Reliability |
 | --- | --- | --- |
 | `tmv send` | Agents send work with `tmv send codex1 "Fix the login test"`. Tomville finds the sender from `HERDR_PANE_ID` (herdr sets it in every pane), calls `herdr agent prompt` itself and appends the message to the log | Exact, when agents use it. `tmv setup` adds a short rule to the project's `AGENTS.md` (a `CLAUDE.md` imports it) telling agents to use it |
-| Claude Code hook | A `PreToolUse` hook on Bash catches any `herdr agent prompt …` Claude runs directly and logs it with the sender's pane | Exact for Claude as sender, even if it forgets `tmv send`. `tmv setup` installs it. Codex: check whether it has an equivalent hook |
+| Claude and Codex hooks | A Bash `PreToolUse` hook refuses direct `herdr agent prompt …` with a reason naming `tmv send` | Direct prompts are refused in a ville; no message is logged. `tmv send` logs once after successful delivery |
 | Timing guess | Sender was `working`, then the target became `working` within a few seconds | Fallback only; shown as `? → codex1` |
 
 The log is one JSON line per message in `.tomville/messages.jsonl` in the project:
@@ -633,7 +633,7 @@ Most ville state is in the project's ignored `.tomville/`. These are written els
 | Path | What | When |
 | --- | --- | --- |
 | `~/.config/tomville/` | `settings.toml`, your sprites, `leads.json` (lead pane registry, mode 600), `telegram/<id>.toml` (bot token, mode 600) | Settings, Telegram setup, lead startup |
-| `~/.claude/settings.json` | Five `tmv hook` entries (message log, Telegram questions and approvals). These are **global**: they run in every Claude Code session on the machine and do nothing outside a ville | `tmv new`, `tmv setup hook` |
+| `~/.claude/settings.json` | Five `tmv hook` entries (direct-prompt guard, Telegram questions and approvals). These are **global**: they run in every Claude Code session on the machine and do nothing outside a ville | `tmv new`, `tmv setup hook` |
 | `~/.local/bin/<kind>` | Native Codex launcher (the old file is kept as `.bak`) | `tmv setup launcher codex`, after you confirm |
 
 **Known issue (#109):** worker worktrees are not yet kept inside the project. Agents told to "work in your own worktree" may create them beside the repo (`../<repo>-<agent>`), pane workers share the main checkout, and running `tmv` from your home folder makes `~` a ville (`~/.tomville/`). Tomville never deletes these for you; remove old worktrees with `git worktree remove`.
@@ -959,7 +959,7 @@ Rules for phase 1 that keep phase 3 easy:
 | --- | --- | --- |
 | `herdr agent list` output changes in a herdr update | Pets freeze or vanish | The event reader is one small file; test after `herdr update` |
 | Emoji width differs on the tablet font | Map tiles shift | Calibration screen; ASCII style |
-| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rules in `AGENTS.md` (`CLAUDE.md` imports it); Claude hook logs it anyway; timing guess as fallback |
+| Agents call `herdr agent prompt` directly instead of `tmv send` | Sender unknown (`?`) | Rules in `AGENTS.md` (`CLAUDE.md` imports it); verified Claude/Codex hooks refuse it and name `tmv send` |
 | Battery drain under PRoot | Tablet gets warm | 10 fps default; auto 2 fps when idle; 5 fps saver |
 | herdr event stream drops or changes | Pets stop updating | Fall back to polling `herdr agent list`; raise `poll_seconds` to 2–3 (`--poll 3`) |
 | Repo stays private | Others cannot install it | Phase 2, step 7: make it public |
@@ -1006,7 +1006,7 @@ Every kind `tmv new` offers has its own file. Only Claude and Codex have hooks s
 | Kind | Hooks | Quit command | Model flag | Notes |
 | --- | --- | --- | --- | --- |
 | `claude` | all five | `/quit` | `--model` | |
-| `codex` | approvals, stop, prompt log | `/quit` | `--model` | starts with `--no-daemon`; session-checked lead |
+| `codex` | approvals, stop, prompt guard | `/quit` | `--model` | starts with `--no-daemon`; session-checked lead |
 | `gemini` | none yet | `/quit` | `--model` | |
 | `qwen` | none yet | `/quit` | `--model` | |
 | `pi` | none yet | `/quit` | `--model` | |
@@ -1021,9 +1021,9 @@ Values in brackets are defaults, not confirmed for that CLI. A ville's `[clis.KI
 
 Inspect the shipped profiles with `tmv clis` or `tmv clis show codex` (`--json` works for both). `show` marks values inherited from `default.toml`, names the built-in file it read and resolves hook paths using the current environment. Missing-feature reasons use the same wording as setup; a valid unknown kind shows the shared defaults alone. These commands read only the installed package: they do not copy a profile folder, load ville/user settings, write hooks or call herdr. They show built-ins before ville overrides; `tmv doctor` shows each configured agent's profile. Approval support requires a verified profile.
 
-Hook setup follows every distinct configured `[agents.NAME] kind` with a hooks file in its built-in profile, including workers and the secretary. Each shared file is written once. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`. Worker hooks log direct agent prompts in `messages.jsonl` with `via: hook`; Telegram hooks still verify lead ownership and ignore workers. A Codex-only team writes no Claude file. `--claude-settings` overrides only the Claude path, including for Claude workers.
+Hook setup follows every distinct configured `[agents.NAME] kind` with a hooks file in its built-in profile, including workers and the secretary. Each shared file is written once. Claude uses `settings.json` under `CLAUDE_CONFIG_DIR` (default `~/.claude`); Codex uses `hooks.json` under `CODEX_HOME` (default `~/.codex`). Existing hooks, including herdr's SessionStart hook, are preserved; repeat setup reports `unchanged`. Verified lead and worker hooks refuse direct `herdr agent prompt` commands with a `tmv send` replacement and write no message line. Old `via: hook` lines remain readable; Telegram hooks still verify lead ownership and ignore workers. A Codex-only team writes no Claude file. `--claude-settings` overrides only the Claude path, including for Claude workers.
 
-Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash logs direct agent prompts, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up label feature notices by agent and kind. Shared setup notes appear once per kind and name all agents using it. Telegram gaps are reported only for a lead using those features; workers get logging and hook-setup notices. Kinds without a hooks file get no hook installation.
+Codex support was checked against CLI 0.171.0 and its [versioned hook schemas](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/hooks/src/schema.rs): PermissionRequest routes approval decisions, PreToolUse with Bash refuses direct agent prompts using `permissionDecision: deny` and a model-visible `permissionDecisionReason`, and Stop forwards final-text questions. Codex has no PermissionDenied event, and its [request_user_input handler](https://github.com/openai/codex/blob/rust-v0.171.0/codex-rs/core/src/tools/handlers/request_user_input.rs) cannot receive Telegram dialog answers through a hook rewrite. Setup and up label feature notices by agent and kind. Shared setup notes appear once per kind and name all agents using it. Telegram gaps are reported only for a lead using those features; workers get direct-prompt guard and hook-setup notices. Kinds without a hooks file get no hook installation. Unverified profiles get no prompt guard; doctor shows refusal off. The legacy profile key `prompt-log` now means refuse direct prompts for the verified Claude/Codex profiles. Hook errors fail open, and commands outside a ville are allowed. Setup updates the old command, so review and trust the changed Codex command in `/hooks`; it does not edit `config.toml` or trust state.
 
 Tomville starts every Codex agent (lead, worker or secretary) with `--no-daemon`, before any optional `--model` argument. This keeps hooks and herdr's SessionStart hook in that agent's own pane environment. A shared Codex daemon can inherit a different pane's HERDR_PANE_ID and mix up session ownership. Existing Codex agents are not restarted automatically: restart legacy sessions in fresh panes with `--no-daemon`, then run `tmv up` before relying on Telegram routing.
 
