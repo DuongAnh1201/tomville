@@ -244,10 +244,12 @@ The lead reads the end of your output. Finish every task with one line:
 
 This project runs as a Tomville team office. The rules for agents:
 
-- To prompt another agent, run `tmv send AGENT "text"`, not `herdr agent prompt`: it logs who sent the message.
+- To prompt another agent, run `tmv send AGENT "text"`; direct `herdr agent prompt` is refused. `tmv send` logs the message once after delivery.
 - Lead only: with `[board] watch = true`, keep `tmv watch` running in the background. It polls every `[board] check_seconds` and exits on changes; handle them and restart it.
 - Lead only: team PR → check conflicts, review/test and merge when ready; outside/fork/unverified PR → review and report to Tom via Telegram/email, never merge without Tom’s approval; new issue → label and assign, or ask Tom.
 - Work items are GitHub issues. Use `tmv task new "title"`, `tmv task take N`, `tmv task move N review` and `tmv task list` instead of long `gh` commands.
+- Workers: one worktree each, at .tomville/worktrees/<name>. Make a branch per issue inside it; never create worktrees anywhere else.
+- Never commit Tomville's local files (.tomville/ state, notes/timeline/); they are git-ignored. If git status shows one as untracked, fix .gitignore with tmv setup instead of committing it.
 - Messages starting with `📱 Tom (Telegram):` come from Tom's phone. The lead answers with `tmv reply "text"`; keep replies short.
 - Agents not in `[telegram] from` never use `tmv reply`.
 

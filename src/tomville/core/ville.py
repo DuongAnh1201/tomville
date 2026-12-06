@@ -327,6 +327,7 @@ def rules_text(settings: OfficeSettings) -> str:
         ]
     else:
         lines += ['- Work items are rows in `TASKS.md`; keep each row\'s status column up to date.']
+    lines += ['- Workers: one worktree each, at .tomville/worktrees/<name>. Make a branch per issue inside it; never create worktrees anywhere else.']
     lines += ["- Never commit Tomville's local files (.tomville/ state, notes/timeline/); they are git-ignored. If git status shows one as untracked, fix .gitignore with tmv setup instead of committing it."]
     if settings.telegram['enabled']:
         lines += [

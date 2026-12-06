@@ -161,7 +161,13 @@ def first_prompt(spec: AgentSpec, lead: str, specs: dict[str, AgentSpec], projec
     if spec.name == lead:
         roster = ', '.join(f'{a.name} ({a.role or "worker"})' for a in specs.values() if a.name != lead)
         return f'Read {rules} in {project}. You lead this team: {roster}. Use tmv task for issues and tmv send for handoffs. Wait for the user’s goal.'
-    return f'Read {rules}. Your lead is {lead}. Work in your own worktree when assigned work; use tmv task and tmv send. Wait for the lead’s nudge.'
+    if spec.place in ('worktree', 'pane'):  # these workers start in their own checkout (#196)
+        where = (f'Your worktree is {worktree_path(Path("."), spec.name).as_posix()}, yours for good. '
+                 'For each issue, make a branch inside it (git switch -c <branch> origin/main); never run git worktree add.')
+    else:  # here or tab: the project folder itself
+        where = ('You work in the project folder. For each issue, make a branch there (git switch -c <branch> origin/main); '
+                 'never run git worktree add.')
+    return f'Read {rules}. Your lead is {lead}. {where} Use tmv task and tmv send. Wait for the lead’s nudge.'
 
 
 def worktree_path(project: Path, name: str) -> Path:
