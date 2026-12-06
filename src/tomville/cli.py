@@ -105,6 +105,7 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument('--yes', action='store_true', help='accept the defaults, no questions')
     new.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
     new.add_argument('--no-gitignore', action='store_true', help="don't add the Tomville block to .gitignore")
+    new.add_argument('--not-git', action='store_true', help='create the ville even though the folder is not a git repository')
     setup = commands.add_parser('setup', help='redo emoji test, CLI questions, labels, agent rules or the Claude hook')
     common_options(setup)
     setup.add_argument('--yes', action='store_true', help='redo labels, rules and hook without asking; skip the emoji test unless --style is given')
@@ -447,11 +448,43 @@ def gitignore_step(args: argparse.Namespace) -> list[str]:
     return [] if getattr(args, 'no_gitignore', False) else ['gitignore']
 
 
-def new_command(args, project, *, start=True):
+# Commands that use a ville: refused in the home folder and outside a git repository (#197).
+VILLE_COMMANDS = frozenset({None, 'up', 'down', 'status', 'task', 'send', 'watch', 'doc', 'setup', 'new',
+                            'timeline', 'telegram', 'reply'})
+HOME_REFUSAL = '~ is your home folder; run tmv inside a project (a git repository)'
+
+
+def is_git_repo(path: Path) -> bool:
+    """Whether `path` is inside a git work tree; True when git itself can't say."""
+    try:
+        result = subprocess.run(['git', 'rev-parse', '--is-inside-work-tree'], cwd=path, capture_output=True,
+                                text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return True  # no git to ask: don't stand in the way; tmv doctor reports a missing git
+    return result.returncode == 0 and result.stdout.strip() == 'true'
+
+
+def check_project(command: str | None, project: Path, demo: bool) -> None:
+    """Refuse a ville in the home folder or outside a git repository (`tmv new` asks instead)."""
+    if command not in VILLE_COMMANDS or (demo and command in (None, 'status')):
+        return
+    if project == Path.home().expanduser().resolve():
+        raise ValueError(HOME_REFUSAL)
+    if command != 'new' and not is_git_repo(project):
+        raise ValueError(f"{project} isn't a git repository; run `git init` there first, or run tmv inside a project")
+
+
+def new_command(args: argparse.Namespace, project: Path, *, start: bool = True) -> int:
     from tomville.core import ville
 
     if ville.has_ville(project):
         raise ValueError('this project already has a ville; run `tmv setup` to redo parts of it')
+    if not getattr(args, 'not_git', False) and not is_git_repo(project):
+        # --yes doesn't skip this: a ville outside a repository is almost always a mistake (#197)
+        anyway = sys.stdin.isatty() and prompt("This folder isn't a git repository. Create the ville anyway? (yes/no)",
+                                               'no').lower().startswith('y')
+        if not anyway:
+            raise ValueError("this folder isn't a git repository; run `git init` first, or `tmv new --not-git`")
     ask = (lambda question, default: default) if args.yes else prompt
     answers = ville.ask_answers(project, args.name, ask)
     print(f'Saved {ville.write_ville(project, answers.data())}')
@@ -612,6 +645,7 @@ def main(argv: list[str] | None = None) -> int:
         settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
         if args.verbose:
             print(f'Project: {project} · Settings: {config_path(args.config)}', file=sys.stderr)
+        check_project(args.command, project, settings.demo)
         if args.command == 'watch':
             from tomville.core import watch
             from tomville.core.messages import repo_root

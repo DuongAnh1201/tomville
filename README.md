@@ -605,6 +605,10 @@ A kind without its own file in `src/tomville/clis/` gets two more questions, onc
 
 Both worktree places keep their checkouts when `tmv down --agents` stops the team. The lead stays in the main checkout. Existing worktrees are never moved or deleted.
 
+**One worktree per worker, for good.** A worker's startup prompt names its checkout: "Your worktree is .tomville/worktrees/codex1, yours for good. For each issue, make a branch inside it (git switch -c <branch> origin/main); never run git worktree add." The rules block in `AGENTS.md` says the same for every ville. A `tab` worker is told to make its branches in the project folder.
+
+**A ville lives in a project.** Tomville refuses to run a ville from your home folder ("~ is your home folder; run tmv inside a project (a git repository)"), for `tmv`, `up`, `down`, `status`, `task`, `send`, `watch`, `doc`, `setup`, `new`, `timeline`, `telegram` and `reply`. Outside a git repository those commands ask you to run `git init` first. `tmv new` asks "This folder isn't a git repository. Create the ville anyway? (no)" instead; `--yes` doesn't skip that question, and `tmv new --not-git` creates the ville anyway. `--demo`, `--version`, `--help`, `config`, `clis` and `doctor` work anywhere.
+
 Then: "Add a secretary to file issues and email you when work is finished?" If yes, its **kind** and **model**, asked like a worker's (default kind `claude`; default model `claude-haiku-5-5` for a Claude secretary, empty = the CLI's default for other kinds), and the email address it may write to (default: `git config user.email`). It always works in its own tab. A missing CLI shows in `tmv up` and `tmv doctor` like any agent's, with the fix: install it or change `[agents.secretary] kind`. The answers become `[agents.NAME]` tables:
 
 ```toml
@@ -750,7 +754,7 @@ Most ville state is in the project's git-ignored `.tomville/` (see above). These
 | `~/.claude/settings.json` | Five `tmv hook` entries (direct-prompt guard, Telegram questions and approvals). These are **global**: they run in every Claude Code session on the machine and do nothing outside a ville | `tmv new`, `tmv setup hook` |
 | `~/.local/bin/<kind>` | Native Codex launcher (the old file is kept as `.bak`) | `tmv setup launcher codex`, after you confirm |
 
-**Known issue (#109):** worker worktrees are not yet kept inside the project. Agents told to "work in your own worktree" may create them beside the repo (`../<repo>-<agent>`), pane workers share the main checkout, and running `tmv` from your home folder makes `~` a ville (`~/.tomville/`). Tomville never deletes these for you; remove old worktrees with `git worktree remove`.
+**Older villes (#109):** before 1.0, agents could create worktrees beside the repo (`../<repo>-<agent>-<n>`), and `tmv` run from the home folder made `~/.tomville/`. Tomville now keeps worker checkouts in `.tomville/worktrees/<agent>` and refuses the home folder, but never deletes old folders for you: remove old worktrees with `git worktree remove`, and an old `~/.tomville/` by hand.
 
 During the weekend build (phase 1), install straight from GitHub:
 
@@ -812,7 +816,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `timeline export` | Backfill retained events into generated Team notes › timeline history, without duplicates | `--json` |
 | `clis` | List packaged CLI profiles: approvals, feature count, start options, model flag and quit; final row covers any other kind | `--json` |
 | `clis show KIND` | Show the full built-in profile, value sources, resolved hook path and missing-feature reasons | `--json` |
-| `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |
+| `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--not-git` (create it outside a git repository), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
 | `doc list [DIR]` | List docs with title, last editor and last change (default `notes/`) | `--json` |
