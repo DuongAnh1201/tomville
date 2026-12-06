@@ -276,6 +276,14 @@ Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing 
 - Project docs follow the PR rule: the app saves Tom's edit as a draft in `.tomville/doc-drafts/`; the lead applies it on a branch and opens the PR. Nothing is written to `main`.
 - Later: open the same app from the office.
 
+## Multi-agent teams (M23)
+
+Tom, 2026-12-05 (#213). Tomville isn't only for one lead with its workers. herdr has no team shape (any agent can prompt any other), so the shapes are Tomville's own.
+
+- **Pipeline in setup first, for 1.0.0.** Automatic setup was lead-only (M7). Now `tmv new` and `tmv up` also build a pipeline (#212). Stages share the project checkout by default, because they hand the same work along. The user's own pane is not a stage. Telegram and the secretary stay lead-only for now.
+- **The Workspace UI draws every shape.** A pipeline keeps its conveyor belt there; the four rooms are for the lead shape (#211).
+- **Later, after Tom's go:** several teams in one ville, each with its own lead and workers under a lead of leads; and mixed shapes, such as a lead team handing work to a test pipeline.
+
 ## Later updates
 
 Ideas saved for after the current plan. Not in any milestone yet.
