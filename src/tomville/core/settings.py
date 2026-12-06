@@ -7,6 +7,9 @@ from pathlib import Path
 import tomllib
 
 
+UI_CHOICES = ('classic', 'workspace')
+
+
 @dataclass
 class ReaderSettings:
     source: str = 'github'
@@ -109,6 +112,7 @@ class OfficeSettings(ReaderSettings):
     fps: int = 10
     style: str = 'emoji'
     theme: str = 'night'
+    ui: str = 'classic'  # classic: today's office; workspace: the menu-driven office (#202)
     layout: str = 'auto'
     team: str = 'lead'
     lead: str | None = None
@@ -138,7 +142,7 @@ class OfficeSettings(ReaderSettings):
         self.telegram = telegram_settings(self.telegram or {})
         if isinstance(self.start_timeout, bool) or not 0 < self.start_timeout <= 300:
             raise ValueError('start_timeout must be between 0 and 300 seconds')
-        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline')}.items():
+        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline'), 'ui': UI_CHOICES}.items():
             if getattr(self, key) not in choices:
                 raise ValueError(f'{key} must be one of {choices}')
         if isinstance(self.fps, bool) or not isinstance(self.fps, int):
@@ -212,7 +216,7 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
         name=data.get('name', ''), watch=board.get('watch', False), source=board.get('source', 'github'), repo=board.get('repo', ''),
         check_seconds=float(board.get('check_seconds', 60)), poll_seconds=float(data.get('poll_seconds', 1)),
         fps=data.get('fps', 10), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
-        layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
+        layout=data.get('layout', 'auto'), ui=data.get('ui', 'classic'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
         timeline=data.get('timeline', {}), work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
@@ -229,7 +233,7 @@ def load_settings(project: Path, *, config: Path | None = None, **overrides: obj
     data['telegram'] = project_data.get('telegram', {})  # links belong to this ville only
     paths = {'source': 'board.source', 'repo': 'board.repo', 'check_seconds': 'board.check_seconds', 'poll_seconds': 'poll_seconds', 'team': 'team.shape', 'lead': 'team.lead'}
     env_names = {'source': 'BOARD', 'check_seconds': 'BOARD_CHECK', 'poll_seconds': 'POLL'}
-    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still', 'work_categories'):
+    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still', 'work_categories'):
         value = os.environ.get('TOMVILLE_' + env_names.get(key, key.upper()))
         if overrides.get(key) is not None:
             value = overrides[key]
@@ -264,7 +268,7 @@ def set_key(data, key, value):
 def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
+    known = {'fps', 'style', 'theme', 'layout', 'ui', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

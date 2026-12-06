@@ -389,6 +389,71 @@ sprite = "sheep"
 
 Colours and your own pet designs are covered in [Custom pets and colours](#custom-pets-and-colours).
 
+## Office UI: classic or workspace
+
+There are two office UIs. Each user picks one; the classic office is the default and is unchanged.
+
+| UI | What it is | Choose it |
+| --- | --- | --- |
+| `classic` | Today's office: the floor, and Attention, Team, Board and Timeline beside it | the default |
+| `workspace` | The same office with a menu, three modes and panels you can resize (based on #125 by IamDavidLe) | `tmv --ui workspace` for one run, or `tmv config set ui workspace` (used at the next start) |
+
+Both read the same herdr events, board, timeline and settings, and pets show the same status colours.
+
+The classic office (`tmv --demo --style ascii`, 100 × 30):
+
+```
+▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓╭─ Needs Attention ─────╮
+▓ ┌─ BOARD ────────────────────┐                     ^^claude             ▓│ Nothing needs         │
+▓ │ Todo   Doing  Review       │               ┌──────────┐               ▓│ attention             │
+▓ │ T3     T1     T2           │               │   BOSS   │               ▓╰───────────────────────╯
+▓ │                            │               └──────────┘               ▓╭─ Team ────────────────╮
+▓ └────────────────────────────┘                                          ▓│ claude  claude        │
+▓                                                                         ▓│ working               │
+▓           ┌────────┐          ┌────────┐          ┌────────┐            ▓│ codex1  codex         │
+▓           │ codex1 │          │ codex2 │          │        │            ▓│ blocked               │
+▓           └────────┘          └────────┘          └────────┘            ▓│ codex2  codex  idle   │
+▓                Uucodex1 ❗                                              ▓╰───────────────────────╯
+▓ Uucodex2                                                                ▓╭─ Board · 60 s ────────╮
+▓  LOUNGE                         REVIEW                            DOOR   │ T3 todo Write docs    │
+▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ T1 doing Add login    │
+ t Sidebar  g Board interval  ⏎ Open attention  q Quit  f FPS  s Style  ? Help
+```
+
+The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo has more cards so the previews overflow):
+
+```
+                   TOMVILLE · proj · main · Overview · DEMO · 19:41                          Menu
+┌────────────────────────────────────────────────────────────────────────┐ ╭─ Needs Attention · 0 ─╮
+│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │ No actions required   │
+│▓ ┌─ BOARD ────────────────────┐                    ^^claude           ▓│ ╰───────────────────────╯
+│▓ │TODO     DOING    REVIEW    │              ┌──────────┐             ▓│ ·························
+│▓ │T3 Write…T1 Add l…T2 Revie… │              │   BOSS   │             ▓│ ╭─ TEAM SUMMARY ────────╮
+│▓ │+3 more  +1 more            │·       ·     └──────────┘      ·      ▓│ │ 2 working · 1 blocked │
+│▓ └────────────────────────────┘                                       ▓│ │ › codex1 BLOCKED      │
+│▓       ·   ┌────────┐  ·      ┌────────┐       · ┌────────┐    ·      ▓│ │   T1                  │
+│▓           │ codex1 │         │ codex2 │         │        │           ▓│ ╰───────────────────────╯
+│▓           └────────┘         └────────┘         └────────┘           ▓│ ╭─ TASK SUMMARY ────────╮
+│▓                                   Uucodex2 T5                        ▓│┃│ Total 8 · Active 3    │
+│▓       ·       ·Uucodex1 ❗    ·       ·       ·       ·       ·      ▓│ │ TODO 4 · DOING 2      │
+│▓  LOUNGE       ·       ·       ·REVIEW ·       ·       ·       ·DOOR   │ │ REVIEW 1 · DONE 1     │
+│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │ TODO · 4              │
+└────────────────────────────────────────────────────────────────────────┘ ╰───────────────────────╯
+ Overview · Office                                       m    t    g    ↵    q    f    d    s    ?
+```
+
+(Both trimmed to fit here; rows of empty floor are left out.)
+
+What the workspace adds:
+
+- **Menu** (`m`, or the Menu button): Options, Help, Quit. Options change theme, layout, pet style, frame rate and board check for this run only; `tmv config set` keeps a setting. Render diagnostics (`d`) show the frame rate, its cap and the render cost.
+- **Modes:** `1` Overview (everything), `2` Focus (office, Needs Attention, Team), `3` the full board.
+- **Panels:** `Tab` moves between the office and the panels; each scrolls both ways (`←`/`→`). Drag the grips (`·····`) between panels, or the sidebar's edge, to resize; `Alt+←`/`Alt+→` too. In portrait the sidebar floats over the office, so the office keeps all its rows; `t` hides it.
+- **Task Summary:** the counts per column and each column's first card; `↑`/`↓` select, `Enter` opens a card, `b` the full board, `/` filters by id, title, agent or status.
+- **Office board:** fixed-width columns with each card's id and title in its agent's colour; click a card to open it, or `+N more` to open the full board on that column. Names stand next to their pets, shortened (`C1` for codex1) where the floor is crowded.
+- **Enter** on a Needs Attention item goes to the agent's pane as in the classic office; on a Team agent or a card it opens a short card with `P` (go to the pane) and `O` (open the link).
+- The office stops animating while a menu or dialog is open, which saves the battery.
+
 ## Interaction
 
 | Key or touch | Action |
@@ -705,6 +770,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `--board SOURCE` | `github` `tasks-md` `FILE` | Board source for this run; a path means a `TASKS.md`-style file |
 | `--board-check SEC` | number | How often to check GitHub Issues (default 60) |
 | `--layout L` | `auto` `landscape` `portrait` | Force a layout |
+| `--ui U` | `classic` `workspace` | Office UI for this run (see [Office UI](#office-ui-classic-or-workspace)); `tmv config set ui workspace` keeps it, from the next start |
 | `--team SHAPE` | `lead` `pipeline` | Team shape for this run (see [Team shapes](#team-shapes)) |
 | `--poll SEC` | number | Polling interval if herdr's event stream is unavailable (default 1) |
 | `--demo` | | Fake agents and tasks; works without herdr. Good for trying pets and themes |
@@ -885,6 +951,7 @@ tomville/
     tui/             # phase 1: terminal front end
       app.py         # Textual app, layout, keys
       office.py      # renderer: office map + sprites widget
+      workspace/     # the workspace UI (ui = "workspace"): app, panels, screens, office, board
       status.py      # status output, text and JSON
     web/             # phase 3: browser front end
     data/
