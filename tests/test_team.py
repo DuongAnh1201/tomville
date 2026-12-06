@@ -897,3 +897,11 @@ def test_pane_reuses_branch_already_checked_out(
     assert git('branch', '--show-current') == before_branch
     assert git('worktree', 'list', '--porcelain') == before_worktrees
     assert (existing / 'unfinished.txt').read_text() == 'keep existing work'
+
+
+def test_up_can_keep_office_in_callers_pane(runtime: tuple) -> None:
+    project, calls, agents, panes, tabs = runtime
+    rows = team.up(project, settings(boss=AgentSpec('boss', 'claude', place='here')), open_office=False)
+    assert rows[0]['result'] == 'started'
+    assert not any(row['agent'] == 'office' for row in rows)
+    assert not any(args[1:3] == ['tab', 'create'] and 'office' in args for args, kw in calls)

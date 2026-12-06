@@ -263,7 +263,7 @@ def agent_cli_args(spec: AgentSpec, user: Mapping[str, Mapping[str, object]] | N
     return args
 
 
-def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
+def up(project: Path, settings: OfficeSettings, *, open_office: bool = True) -> list[dict[str, object]]:
     if os.environ.get('HERDR_ENV') != '1':
         raise ValueError('run tmv up inside herdr')
     if settings.team != 'lead' or not settings.agents:
@@ -367,7 +367,8 @@ def up(project: Path, settings: OfficeSettings) -> list[dict[str, object]]:
             pane = pane or state['agents'].get(name, {}).get('pane')
             diagnostic = detection(project, spec, pane, str(exc))
             rows.append(dict(agent=name, place=spec.place, pane=pane, result='FAILED', **diagnostic))
-    rows.append(open_app_tab(project, settings, state, 'office', ['tmv', '-C', str(project)]))
+    if open_office:
+        rows.append(open_app_tab(project, settings, state, 'office', ['tmv', '-C', str(project)]))
     if settings.telegram['enabled']:
         rows.append(open_app_tab(project, settings, state, 'telegram', ['tmv', '-C', str(project), 'telegram', 'run']))
     return rows
