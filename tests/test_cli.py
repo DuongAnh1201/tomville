@@ -170,7 +170,8 @@ def test_doctor_required_errors_vs_warnings(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr('tomville.core.events.EventReader.update_board', lambda self: [])
     assert main(['doctor', '--json', '-C', str(tmp_path)]) == 0
     data = json.loads(capsys.readouterr().out)
-    assert data['warnings'] == 2  # login and missing status labels
+    assert data['warnings'] == 3  # login, missing status labels and no .gitignore block (#190)
+    assert next(c for c in data['checks'] if c['name'] == 'Git ignore')['required'] is False
     monkeypatch.delenv('HERDR_ENV')
     assert main(['doctor', '--json', '-C', str(tmp_path)]) == 1
     assert json.loads(capsys.readouterr().out)['problems'] == 1

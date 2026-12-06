@@ -101,10 +101,12 @@ def build_parser() -> argparse.ArgumentParser:
     new.add_argument('name', nargs='?', help='name of the ville')
     new.add_argument('--yes', action='store_true', help='accept the defaults, no questions')
     new.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
+    new.add_argument('--no-gitignore', action='store_true', help="don't add the Tomville block to .gitignore")
     setup = commands.add_parser('setup', help='redo emoji test, CLI questions, labels, agent rules or the Claude hook')
     common_options(setup)
     setup.add_argument('--yes', action='store_true', help='redo labels, rules and hook without asking; skip the emoji test unless --style is given')
     setup.add_argument('--claude-settings', type=Path, metavar='FILE', help='Claude Code settings.json for the hook (default: ~/.claude/settings.json)')
+    setup.add_argument('--no-gitignore', action='store_true', help="don't add or refresh the Tomville block in .gitignore")
     setup.add_argument('setup_part', nargs='?', choices=('launcher', 'cli', 'probe'),
                        help='launcher KIND: install a launcher; cli AGENT: redo CLI questions; probe KIND: record-only hook check')
     setup.add_argument('kind', nargs='?')
@@ -436,6 +438,11 @@ def telegram_setup(project, args):
         print(f'Telegram is not set up ({failed}); run `tmv telegram setup` to try again.')
 
 
+def gitignore_step(args: argparse.Namespace) -> list[str]:
+    """The .gitignore block is added by default (#190): it's safe to run again. --no-gitignore skips it."""
+    return [] if getattr(args, 'no_gitignore', False) else ['gitignore']
+
+
 def new_command(args, project, *, start=True):
     from tomville.core import ville
 
@@ -447,7 +454,8 @@ def new_command(args, project, *, start=True):
     if answers.telegram:
         telegram_setup(project, args)
     settings = load_settings(project, config=args.config)
-    failed = ville.run_steps(project, settings, ville.STEPS, args.claude_settings or ville.claude_settings_path())
+    failed = ville.run_steps(project, settings, gitignore_step(args) + list(ville.STEPS),
+                             args.claude_settings or ville.claude_settings_path())
     if answers.agent_specs:
         print('Extra start options for an agent: `tmv setup cli AGENT`.')
     if start and answers.agent_specs and not args.yes and confirm('Start the team now?'):
@@ -496,7 +504,7 @@ def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
     for kind in ville.asked_kinds(settings):
         if not args.yes and confirm(f'Redo the CLI questions for {kind} (start options, model flag)?'):
             print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
-    steps = [step for step in ville.STEPS if args.yes or confirm(f'Redo {step}?')]
+    steps = gitignore_step(args) + [step for step in ville.STEPS if args.yes or confirm(f'Redo {step}?')]
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 
 
