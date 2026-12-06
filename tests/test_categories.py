@@ -184,8 +184,9 @@ def test_app_fixture_check_on_and_off(tmp_path: Path, monkeypatch: pytest.Monkey
 
 def test_models_identical_to_main() -> None:
     root = Path(__file__).parents[1]
-    # Snapshot of origin/main at eb94591; this issue must not change the shared contract.
-    expected = "f26cc4e009ff7b659f06695372038f6756a085ec363c295c5cf9d473cc4c9d7f"
+    # The shared contract changes only through the lead. Last change: herdr's state_change_seq on
+    # Agent and AgentStatusChanged (#202, approved by Tom); categories never touch it (#181).
+    expected = "1506a334e8452ac61bd984aa51632090a0a2df05d00b84acd3ba113847e41b15"
     assert hashlib.sha256((root / 'src/tomville/core/models.py').read_bytes()).hexdigest() == expected
 
 

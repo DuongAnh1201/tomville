@@ -43,6 +43,8 @@ class Agent:
     cwd: str = ""
     focused: bool = False
     title: str = ""
+    # herdr's counter of status changes (`state_change_seq`); not part of equality.
+    state_change_seq: int | None = field(default=None, compare=False)
 
     @classmethod
     def from_herdr(cls, data: dict[str, Any]) -> Agent:
@@ -58,7 +60,13 @@ class Agent:
             cwd=data.get("cwd", ""),
             focused=bool(data.get("focused", False)),
             title=data.get("terminal_title_stripped", ""),
+            state_change_seq=_sequence(data.get("state_change_seq")),
         )
+
+
+def _sequence(value: Any) -> int | None:
+    """herdr's `state_change_seq`, when it is a whole number."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 class Column(StrEnum):
@@ -164,6 +172,8 @@ class AgentStatusChanged:
     name: str
     old: Status
     new: Status
+    # herdr's order of status changes, when known: a newer one wins over a stale one.
+    state_change_seq: int | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)

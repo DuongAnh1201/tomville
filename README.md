@@ -327,6 +327,8 @@ Two automatic savings:
 
 - When every agent is idle and every pet is asleep, the app drops to 2 fps.
 - When the app's tab is not visible, it stops animating and only keeps polling.
+- A frame that would look the same as the last one is not drawn again: an office where nothing walks, blinks or talks costs almost nothing.
+- On big terminals the redraws are capped (30 fps from 8,000 cells, 20 fps from 20,000), and when drawing gets slow the office leaves about a third of each second free for your keys (never below 5 fps). The chosen fps is unchanged; movement speed is too.
 
 Press `F` to cycle through the options; the choice is saved.
 

@@ -20,6 +20,7 @@ from tomville.core.timeline import AttentionRules, TimelineStore, normalize, res
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Vertical, VerticalScroll
+from textual.events import Resize
 from textual.widgets import Footer, Header, RichLog, Static
 
 from tomville.core.sprites import Sprites
@@ -33,6 +34,9 @@ MIN_SIDEBAR_HEIGHT = 18  # Attention 4 + Team 5 + Board 3 + Timeline 6 (includin
 
 FPS_CHOICES = (5, 10, 15, 30)
 DEFAULT_FPS = 10
+# Drawing every cell is the costly part; on big terminals cap the redraws so input stays quick.
+LARGE_OFFICE_CELLS, MAX_LARGE_RENDER_FPS = 8_000, 30
+HUGE_OFFICE_CELLS, MAX_HUGE_RENDER_FPS = 20_000, 20
 MAX_DT = 0.5  # a stalled frame never makes pets jump across the office
 
 
@@ -230,7 +234,17 @@ class TomvilleApp(App):
         self._last_frame = now
         self._flush_notes()
         for view in self.query(OfficeView):  # none left while the app shuts down
-            view.refresh()
+            if view.needs_refresh(self._effective_fps(view.size.width, view.size.height)):
+                view.refresh()
+
+    def _effective_fps(self, width: int, height: int) -> int:
+        """The redraw rate for an office this size; `fps` itself (the setting) is unchanged."""
+        cells = max(0, width) * max(0, height)
+        if cells >= HUGE_OFFICE_CELLS:
+            return min(self.fps, MAX_HUGE_RENDER_FPS)
+        if cells >= LARGE_OFFICE_CELLS:
+            return min(self.fps, MAX_LARGE_RENDER_FPS)
+        return self.fps
 
     def _flush_notes(self) -> None:
         for note in self.sprites.take_notes():
@@ -250,8 +264,16 @@ class TomvilleApp(App):
         self._start_timer()
         self.notify(f"{self.fps} fps", title="Frame rate", timeout=2)
 
-    def on_resize(self, event) -> None:
+    def on_resize(self, event: Resize) -> None:
         self._apply_layout(event.size.width, event.size.height)
+        # After a pane split closes, Textual may draw the old office size until something else
+        # changes (forever in --still mode). Rebuild once the layout has settled. From #125.
+        self.call_after_refresh(self._restore_office_layout)
+
+    def _restore_office_layout(self) -> None:
+        for office in self.query(OfficeView):
+            office.world.resize(office.size.width, office.size.height)
+            office.refresh()
 
     def _apply_layout(self, width: int, height: int) -> None:
         layout = getattr(self.settings, "layout", "auto")

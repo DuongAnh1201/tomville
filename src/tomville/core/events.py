@@ -1,5 +1,6 @@
 """Live data ingestion. Core emits the shared events and never imports the UI."""
 import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -11,12 +12,17 @@ from tomville.core.board.github import GitHubBoard
 from tomville.core.board.tasks_md import TasksMarkdownBoard
 from tomville.core.models import (
     Agent, AgentAppeared, AgentLeft, AgentStatusChanged, BoardOffline,
-    BoardOnline, CardChanged, CardRemoved, DocChanged, MessageSent, Status,
+    BoardOnline, CardChanged, CardRemoved, DocChanged, Event, MessageSent, Status,
 )
 from tomville.core import docs
 from tomville.core.messages import LogFollower, log_path, repo_root
 from tomville.core.settings import ReaderSettings
 from tomville.core.herdr_cli import argv
+
+
+def older(sequence: int | None, than: int | None) -> bool:
+    """True when both of herdr's `state_change_seq` numbers are known and the first is older."""
+    return sequence is not None and than is not None and sequence < than
 
 
 def parse_agents(payload):
@@ -83,20 +89,43 @@ class EventReader:
             owners[agent.name] = agent
         return list(owners.values())
 
-    def update_agents(self, agents):
+    def update_agents(self, agents: list[Agent]) -> list[Event]:
         current = {a.pane_id: a for a in self._unique_names(agents)}
         events = []
-        for pane, agent in current.items():
+        for pane, agent in list(current.items()):
             old = self.agents.get(pane)
             if old is None:
                 events.append(AgentAppeared(agent))
             elif old.name != agent.name or old.kind != agent.kind:
                 events.extend([AgentLeft(old.name, old.pane_id), AgentAppeared(agent)])
+            elif older(agent.state_change_seq, old.state_change_seq):
+                # A snapshot taken before a live event we already applied: keep the newer status.
+                current[pane] = replace(agent, status=old.status, state_change_seq=old.state_change_seq)
             elif old.status != agent.status:
-                events.append(AgentStatusChanged(agent.name, old.status, agent.status))
+                events.append(AgentStatusChanged(agent.name, old.status, agent.status, agent.state_change_seq))
         events.extend(AgentLeft(a.name, a.pane_id) for pane, a in self.agents.items() if pane not in current)
         self.agents = current
         return events
+
+    def status_event(self, data: dict[str, object]) -> AgentStatusChanged | None:
+        """Apply one live `pane.agent_status_changed`; the change to show, if any.
+
+        An event that is not newer than what we know (herdr's `state_change_seq`, when both
+        are known) is dropped: it was overtaken by a later snapshot and would leave a stale
+        status, such as a pet stuck on `blocked`.
+        """
+        pane = data.get('pane_id')
+        agent = self.agents.get(pane) if isinstance(pane, str) else None
+        if agent is None:
+            return None
+        sequence = data.get('state_change_seq')
+        sequence = sequence if isinstance(sequence, int) and not isinstance(sequence, bool) else None
+        if sequence is not None and agent.state_change_seq is not None and sequence <= agent.state_change_seq:
+            return None
+        new = Status.from_herdr(data.get('agent_status'))
+        # Without herdr's number the order is unknown, so the next snapshot is trusted again.
+        self.agents[pane] = replace(agent, status=new, state_change_seq=sequence)
+        return AgentStatusChanged(agent.name, agent.status, new, sequence) if new != agent.status else None
 
     def update_board(self):
         try:
@@ -113,7 +142,7 @@ class EventReader:
         self.cards = cards
         return events
 
-    async def _agents(self, emit):
+    async def _agents(self, emit: Callable[[Event], None]) -> None:
         async def refresh():
             events = []
             try:
@@ -148,11 +177,8 @@ class EventReader:
                     event = envelope.get('event', '')
                     pane = data.get('pane_id')
                     if event in ('pane.agent_status_changed', 'pane_agent_status_changed') and pane in self.agents:
-                        agent = self.agents[pane]
-                        new = Status.from_herdr(data.get('agent_status'))
-                        self.agents[pane] = replace(agent, status=new)
-                        if new != agent.status:
-                            emit(AgentStatusChanged(agent.name, agent.status, new))
+                        if change := self.status_event(data):
+                            emit(change)
                     else:
                         previous = set(self.agents)
                         await refresh()
