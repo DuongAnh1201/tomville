@@ -348,6 +348,7 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-06: Version 1.0.0 (#195), Tom's decision: PyPI release planned for 2026-12-06, 08:00 PST, after 0.3.0. It ships M19's timeline and Attention, M20's Workspace UI option, four rooms and agent colours, M21's Docs app, CLI profiles and hooks for every agent kind (M17), and worker checkouts inside the project (#196, #197, #217). Pipeline setup (#212) and Windows (M22) come later. Details: `CHANGELOG.md`.
 - 2026-12-05: M20 Agent colours and work categories added at Tom's decision (#183), reworking #117: categories as data (built-in schemes per team shape, `[categories]` in the ville) through an adapter, `core/models.py` unchanged, `work_categories` off by default; agent colours from `[pets.NAME] color`. Issues #181 (codex1), #182 (claude2). M13's "per-agent colours" starts here. The rest of the UI2 work (#115, #120, #121, #125) comes later as options, after Tom's go.
 - 2026-12-04: M21 Docs app done, accepted by Tom (#153). Not released to PyPI yet at Tom's request; install from GitHub for the app.
 - 2026-12-04: M21 Docs app added at Tom's approval (#126): `tmv doc` with no subcommand opens a menu-driven Docs app; subcommands stay for agents; Project-doc edits become drafts for a PR. Issues #127–#132. M20 is taken by the open UI2 work (#115, #116, #120).
