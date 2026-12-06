@@ -12,15 +12,17 @@ import tomllib
 from pathlib import Path
 
 from tomville.core.settings import OfficeSettings, config_path, read_toml, write_config_value
+from tomville.tui import app as classic
 from tomville.tui.app import TomvilleApp
 from tomville.tui.chooser import UI_NAMES, UiSwitch
 
 
 def app_class(ui: str) -> type[TomvilleApp]:
+    """The app for `ui`, looked up when it opens (so tests can put a fake in its place)."""
     if ui == "workspace":
-        from tomville.tui.workspace import WorkspaceApp
-        return WorkspaceApp
-    return TomvilleApp
+        from tomville.tui import workspace
+        return workspace.WorkspaceApp
+    return classic.TomvilleApp
 
 
 def save_ui(ui: str, project: Path, config: Path | None = None) -> str:
