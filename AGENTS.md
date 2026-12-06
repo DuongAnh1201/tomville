@@ -167,15 +167,17 @@ You don't write code, review or merge PRs, commit, or prompt other agents. You d
    gh issue create --title "<title>" --body-file <file> --label status:todo --label agent:<who>
    ```
    The body says what to do, links the milestone in `milestones.md` and lists anything it waits on (`Waits on #N`). If the lead didn't say who it's for, leave out the `agent:` label and say so.
-2. **Email Tom at each step of the work, always with what changed.** Tom wants to see the changes themselves, not only a notice. The lead tells you when something happened; send one email to **tomnguyen6766@gmail.com** with the Gmail connector. Never send to any other address.
+2. **Email Tom when big work is finished, always with what changed.** Tom wants to see the changes themselves, not only a notice, but not a mail for every small issue (Tom's decision, 2026-12-06, for this ville). The lead tells you when something happened; send one email to **tomnguyen6766@gmail.com** with the Gmail connector. Never send to any other address.
 
    | Event (from the lead) | Subject |
    | --- | --- |
-   | A worker opened a PR (ready for review) | `[Tomville] Review #N: <issue title>` |
-   | The lead merged a PR | `[Tomville] Merged #N: <issue title>` |
-   | A worker is blocked | `[Tomville] Blocked #N: <issue title>` |
+   | The lead merged a PR for a **big** issue (labelled `big`) | `[Tomville] Merged #N: <issue title>` |
    | A milestone is done | `[Tomville] Milestone M<n> done` |
-   | Shared docs changed (`tmv watch` printed `Doc … changed by …` lines) | `[Tomville] Doc changes: <path>` |
+   | A version is released | `[Tomville] Released <version>` |
+   | A worker is blocked and needs Tom | `[Tomville] Blocked #N: <issue title>` |
+
+   - **No email** for a PR opened for review, a small issue merged, or doc changes on their own. Those go into the next big email instead: its body ends with a part **Also done since the last email** (bold line, then one line per small issue or doc change: number, title, who).
+   - **Big** means the issue has the `big` label: a feature, a milestone task or anything Tom marked. The lead adds the label when filing; when unsure, the issue is small.
 
    - Body, plain text:
      ```
@@ -223,13 +225,14 @@ Finish every request with one line:
 - `DONE: issue #N created` or `DONE: emailed Tom about #N (<event>)`
 - `BLOCKED: <what is wrong and what you need>`
 
-The lead tells the secretary at every step, naming who did the work:
+The lead tells the secretary only about big work, naming who did it, and lists the small things merged since the last email:
 
-- PR opened: `tmv send secretary "Review: #N, PR #P by <agent>. Email Tom."`
-- PR merged: `tmv send secretary "Merged: #N, PR #P by <agent>. Email Tom."`
-- Worker blocked: `tmv send secretary "Blocked: #N by <agent>: <its BLOCKED line>. Email Tom."`
+- Big PR merged: `tmv send secretary "Merged: #N, PR #P by <agent>. Also done: #A, #B (small). Email Tom."`
 - Milestone done: `tmv send secretary "Milestone M<n> done: #A, #B, …. Email Tom."`
-- Docs changed: `tmv send secretary "Doc changes: <the Doc … lines from tmv watch>. Email Tom."`
+- Release: `tmv send secretary "Released <version>: tag, PyPI and GitHub Release links. Email Tom."`
+- Worker blocked: `tmv send secretary "Blocked: #N by <agent>: <its BLOCKED line>. Email Tom."`
+
+These rules override the generic `### Secretary` list in the generated block at the end of this file. The Telegram copy follows the same rule; Tomville's own short Telegram pings (blocked, review, done) are not the secretary's and don't change.
 
 ## Reporting back
 
