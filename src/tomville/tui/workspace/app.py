@@ -34,7 +34,10 @@ from textual.widgets import Button, Static
 from tomville.core.categories import UNKNOWN
 from tomville.core.models import Agent, AttentionItem, Card, Column, Event, Severity, Status, TimelineEvent
 from tomville.core.settings import ReaderSettings
+from tomville.core.shapes import LeadShape, TeamShape
+from tomville.core.shapes.rooms import RoomsShape
 from tomville.core.sprites import Sprites
+from tomville.core.world import World
 from tomville.tui.app import OfficeState, TomvilleApp, roster
 from tomville.tui.office import OfficeView
 from tomville.tui.workspace.office import WorkspaceOfficeView
@@ -168,6 +171,10 @@ class WorkspaceApp(TomvilleApp):
         self.set_interval(60, self._update_header)
         self._focus_panel(0)
         self._show_state()
+
+    def office_shape(self, world: World) -> TeamShape:
+        """A lead team works in the four rooms (#211); a pipeline keeps its stations and belt."""
+        return RoomsShape() if isinstance(world.shape, LeadShape) else world.shape
 
     def demo_data(self) -> tuple[list[Agent], list[Card]]:
         """A busier demo than the classic one (from #125), so every column has more cards than
@@ -558,7 +565,21 @@ class WorkspaceApp(TomvilleApp):
         colors = self.office().agent_colors()
         cards = sorted(self.reader.cards.values(), key=lambda card: (len(card.id), card.id))
         self.query_one(TeamPanel).set_agents(self.agents_by_name(), colors, self.category_of, cards)
+        self.world.set_work_categories(self.work_categories(cards))
         self._show_board(cards)
+
+    def work_categories(self, cards: list[Card]) -> dict[str, str]:
+        """Each agent's work category, from the card it works on (as the Team panel shows it);
+        empty with categories off, and the rooms follow the board columns."""
+        if self.category_scheme is None:
+            return {}
+        categories: dict[str, str] = {}
+        for name in self.agents_by_name():
+            mine = [card for card in cards if card.agent == name]
+            card = next((c for c in mine if c.column in (Column.DOING, Column.REVIEW)), mine[0] if mine else None)
+            if (category := self.category_of(name, card)) is not None:
+                categories[name] = category
+        return categories
 
     def _card_status(self, card: Card, agents: dict[str, Agent]) -> str:
         agent = agents.get(card.agent or "")

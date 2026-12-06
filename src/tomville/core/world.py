@@ -12,6 +12,7 @@ from __future__ import annotations
 import random
 import re
 from collections import deque
+from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
@@ -36,6 +37,7 @@ from tomville.core.models import (
 from tomville.core.script import Step, say, wait, walk
 from tomville.core.shapes import PLAYS, LeadShape, OfficeMap, Rect, TeamShape
 from tomville.core.shapes.base import WALL
+from tomville.core.shapes.rooms import ROOM_OF_CATEGORY
 
 Cell = tuple[int, int]
 
@@ -158,6 +160,28 @@ class World:
         self.time = 0.0
         self._blocked: set[Cell] = set()
         self._workers: list[str] = []
+        # Agent -> work category, set by a UI that shows rooms (#211); empty: rooms follow the board.
+        self.work_categories: dict[str, str] = {}
+
+    def set_shape(self, shape: TeamShape) -> None:
+        """Draw the same team with another shape (a UI switch, #210/#211); pets jump to their places."""
+        if type(shape) is type(self.shape):
+            return
+        self.shape = shape
+        play = PLAYS.get(shape.name)
+        self.play = play() if play else NullPlay()
+        self.office = None
+        self._relayout(snap=True)
+
+    def set_work_categories(self, categories: Mapping[str, str]) -> None:
+        """Each agent's work category: in the four-room office it picks the room (#211)."""
+        categories = dict(categories)
+        if categories == self.work_categories:
+            return
+        self.work_categories = categories
+        if self.office is not None:
+            for pet in self.pets.values():
+                self._retarget(pet)
 
     # --- setup and events -------------------------------------------------
 
@@ -196,8 +220,9 @@ class World:
             prev = self.cards.get(event.card.id)
             self.cards[event.card.id] = event.card
             self.play.on_card(self, event.card, prev)
+            self._card_moved(event.card, prev)
         elif isinstance(event, CardRemoved):
-            self.cards.pop(event.id, None)
+            self._card_moved(None, self.cards.pop(event.id, None))
         elif isinstance(event, DocChanged):
             self._paper(event)
         elif isinstance(event, MessageSent) and event.message.via.startswith("telegram"):
@@ -605,9 +630,38 @@ class World:
             return "lounge"
         if pet.status is Status.DONE:
             return "review"
+        if pet.status is Status.WORKING and (room := self._room_of(pet)) is not None:
+            return room
         if pet.status is Status.WORKING and pet.name not in self.office.seats:
-            return "lounge"  # no desk for it
+            return "dev_floor" if self._has_rooms() else "lounge"  # no desk for it
         return None
+
+    def _has_rooms(self) -> bool:
+        return self.office is not None and "room:planning" in self.office.zones
+
+    def _room_of(self, pet: Pet) -> str | None:
+        """Where a working agent works in the four-room office (#211): the room of its work
+        category, else of its card's column (Todo: Planning, Review: Review). None: its desk."""
+        if not self._has_rooms():
+            return None
+        room = ROOM_OF_CATEGORY.get(self.work_categories.get(pet.name, ""))
+        if room is None:
+            columns = {card.column for card in self.cards.values() if card.agent == pet.name}
+            if Column.DOING not in columns and Column.REVIEW in columns:
+                room = "review"
+            elif Column.DOING not in columns and Column.TODO in columns:
+                room = "planning"
+        if room is None or room == "dev_floor":
+            return None if pet.name in self.office.seats else "dev_floor"
+        return room
+
+    def _card_moved(self, card: Card | None, prev: Card | None) -> None:
+        """In the four-room office a card's column can move its agent to another room."""
+        if not self._has_rooms() or (card and prev and card.column is prev.column and card.agent == prev.agent):
+            return
+        for name in {c.agent for c in (card, prev) if c is not None and c.agent}:
+            if (pet := self.pets.get(name)) is not None:
+                self._retarget(pet)
 
     def _home(self, pet: Pet) -> Cell | None:
         o = self.office

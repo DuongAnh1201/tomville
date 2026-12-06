@@ -429,29 +429,42 @@ The classic office (`tmv --demo --style ascii`, 100 × 30):
  t Sidebar  u UI  g Board interval  ⏎ Open attention  q Quit  f FPS  s Style  ? Help
 ```
 
-The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo has more cards so the previews overflow):
+The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo has more cards so the previews overflow). A lead team works in four rooms:
 
 ```
-                   TOMVILLE · proj · main · Overview · DEMO · 19:41                          Menu
+                   TOMVILLE · proj · main · Overview · DEMO · 19:41                      Menu
 ┌────────────────────────────────────────────────────────────────────────┐ ╭─ Needs Attention · 0 ─╮
 │▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │ No actions required   │
-│▓ ┌─ BOARD ────────────────────┐                    ^^claude           ▓│ ╰───────────────────────╯
-│▓ │TODO     DOING    REVIEW    │              ┌──────────┐             ▓│ ·························
-│▓ │T3 Write…T1 Add l…T2 Revie… │              │   BOSS   │             ▓│ ╭─ TEAM SUMMARY ────────╮
-│▓ │+3 more  +1 more            │·       ·     └──────────┘      ·      ▓│ │ 2 working · 1 blocked │
-│▓ └────────────────────────────┘                                       ▓│ │ › codex1 BLOCKED      │
-│▓       ·   ┌────────┐  ·      ┌────────┐       · ┌────────┐    ·      ▓│ │   T1                  │
-│▓           │ codex1 │         │ codex2 │         │        │           ▓│ ╰───────────────────────╯
-│▓           └────────┘         └────────┘         └────────┘           ▓│ ╭─ TASK SUMMARY ────────╮
-│▓                                   Uucodex2 T5                        ▓│┃│ Total 8 · Active 3    │
-│▓       ·       ·Uucodex1 ❗    ·       ·       ·       ·       ·      ▓│ │ TODO 4 · DOING 2      │
-│▓  LOUNGE       ·       ·       ·REVIEW ·       ·       ·       ·DOOR   │ │ REVIEW 1 · DONE 1     │
-│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │ TODO · 4              │
+│▓ ┌─ PLANNING ────────────────────┐  ┌─ DEV FLOOR ───────────────────┐ ▓│ ╰───────────────────────╯
+│▓ │               ^-claude        │  │                               │ ▓│ ·························
+│▓ │         ┌──────────┐          │  │                               │ ▓│ ╭─ TEAM SUMMARY ────────╮
+│▓ │     ·   │   BOSS   │        · │  │  ·       ·       ·       ·    │ ▓│ │ 2 working · 1 blocked │
+│▓ │         └──────────┘          │  │┌───────┐  ┌───────┐  ┌───────┐│ ▓│ │ › codex1 BLOCKED      │
+│▓ │┌─ BOARD ────────────────────┐ │  │└codex1─┘  └codex2─┘  └───────┘│ ▓│ │   T1                  │
+│▓ ││TODO     DOING    REVIEW    │ │  │               U-codex2 T5     │ ▓│ │ +2 more               │
+│▓ ││T3 Write…T1 Add l…T2 Revie… │ │  │  · Uucodex1      ·       ·    │ ▓│ │                       │
+│▓ ││T4 Add r…T5 Wire …          │ │  │                               │ ▓│ ╰───────────────────────╯
+│▓ ││+2 more                     │ │  │                               │ ▓│ ·························
+│▓ │└────────────────────────────┘ │  │                               │ ▓│ ╭─ TASK SUMMARY ────────╮
+│▓ └───────────────────────────────┘  └───────────────────────────────┘ ▓│┃│ Total 8 · Active 3    │
+│▓                                                                      ▓│ │ TODO 4 · DOING 2      │
+│▓                                                                      ▓│ │ REVIEW 1 · DONE 1     │
+│▓ ┌─ REVIEW ──────────────────────┐  ┌─ LIBRARY ─────────────────────┐ ▓│ │ TODO · 4              │
+│▓ │     ·       ·       ·       · │  │  ·       ·       ·       ·    │ ▓│ │         ▋             │
+│▓ │                               │  │                               │ ▓│ ╰───────────────────────╯
+│▓ │                               │  │                               │ ▓│ ·························
+│▓ │                               │  │                               │ ▓│ ╭─ Timeline ────────────╮
+│▓ │     ·       ·       ·       · │  │  ·       ·       ·       ·    │ ▓│ │Office open. Waiting   │
+│▓ │                               │  │                               │ ▓│ │                       │
+│▓ │                               │  │ LOUNGE                        │ ▓│ │                       │
+│▓ │                               │  │                           DOOR│ ▓│ │                       │
+│▓ └───────────────────────────────┘  └───────────────────────────────┘  │ │                       │
+│▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │             ▉         │
 └────────────────────────────────────────────────────────────────────────┘ ╰───────────────────────╯
  Overview · Office                                  m    t    g    ↵    q    f    d    s    u    ?
 ```
 
-(Both trimmed to fit here; rows of empty floor are left out.)
+(The classic capture is trimmed to fit here; rows of empty floor are left out.)
 
 What the workspace adds:
 
@@ -459,6 +472,7 @@ What the workspace adds:
 - **Modes:** `1` Overview (everything), `2` Focus (office, Needs Attention, Team), `3` the full board.
 - **Panels:** `Tab` moves between the office and the panels; each scrolls both ways (`←`/`→`). Drag the grips (`·····`) between panels, or the sidebar's edge, to resize; `Alt+←`/`Alt+→` too. In portrait the sidebar floats over the office, so the office keeps all its rows; `t` hides it.
 - **Task Summary:** the counts per column and each column's first card; `↑`/`↓` select, `Enter` opens a card, `b` the full board, `/` filters by id, title, agent or status.
+- **Four rooms** for a lead team (#115, from #125): Planning (the board and the boss), Dev Floor (each worker's desk), Review and Library, with the lounge and door in Library. A working agent stands in the room of its work: with `work_categories` on, its category picks the room (planning and coordination: Planning; development, testing and deployment: its desk on Dev Floor; review: Review; research and documentation: Library); otherwise its card's column does (Todo: Planning, Doing: its desk, Review: Review). Idle agents go to the lounge, done ones to Review, and blocked ones stay where they are, as in the classic office. A pipeline team keeps its stations and conveyor belt.
 - **Office board:** fixed-width columns with each card's id and title in its agent's colour; click a card to open it, or `+N more` to open the full board on that column. Names stand next to their pets, shortened (`C1` for codex1) where the floor is crowded.
 - **Enter** on a Needs Attention item goes to the agent's pane as in the classic office; on a Team agent or a card it opens a short card with `P` (go to the pane) and `O` (open the link).
 - The office stops animating while a menu or dialog is open, which saves the battery.
