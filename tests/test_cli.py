@@ -3,6 +3,7 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
+import time
 
 import pytest
 
@@ -74,15 +75,18 @@ def test_status_recordings_and_agent_filter(tmp_path, monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)['offline_since']
 
 
-def test_watch_json_lines_and_interrupt(tmp_path, monkeypatch, capsys):
+def test_watch_json_lines_and_interrupt(tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+                                        capsys: pytest.CaptureFixture[str]) -> None:
     calls = 0
-    def sleep(interval):
+    original_sleep = time.sleep
+    def sleep(interval: float) -> None:
         nonlocal calls
         calls += 1
         assert interval == .01
         if calls == 2:
             raise KeyboardInterrupt
-    monkeypatch.setattr('tomville.cli.time.sleep', sleep)
+    monkeypatch.setattr('tomville.cli._sleep', sleep)
+    assert time.sleep is original_sleep
     assert main(['status', '--demo', '--json', '--watch', '.01', '--agent', 'codex1', '-C', str(tmp_path)]) == 0
     snapshots = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert len(snapshots) == 2
