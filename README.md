@@ -2,11 +2,43 @@
 
 2026-10-16 · Tom Nguyen
 
-**Status (2026-11-03):** 0.3.0 is released on PyPI (see [CHANGELOG.md](CHANGELOG.md)): shared Markdown docs (`tmv doc`, M18) plus the Telegram fixes first meant for 0.2.1, which was never published. Part 1 milestones M0–M6 are done and M7 is merged. M17 Phone (Telegram) is merged; its live check is pending. M18 Shared Markdown docs is done. See [milestones.md](milestones.md).
+**Status (2026-12-06):** **1.0.0**, the first stable release (on PyPI from 2026-12-06; see [CHANGELOG.md](CHANGELOG.md)). New since 0.3.0:
+- a Workspace office UI you can switch to with `u`, with a four-room office;
+- the event timeline and Needs Attention panel (M19);
+- the Docs app (M21);
+- CLI profiles and hooks for every agent kind herdr can start (M17);
+- agent colours and optional work categories (M20);
+- worker checkouts kept inside the project;
+- `tmv` offering to start the team.
+
+Part 1 (M0–M7) is done. In Part 2, M17–M21 are merged. See [milestones.md](milestones.md).
+
+## Quick start
+
+```bash
+uv tool install tomville          # or the latest main: uv tool install --force git+https://github.com/DuongAnh1201/tomville
+tmv --demo                        # try it: fake agents, no herdr needed
+```
+
+In a project (a git repository), inside herdr:
+
+```bash
+tmv new        # questions: team, agents (CLI, model, place), pets, board; "Start the team now?"
+tmv            # the office; if the team isn't running, it offers to start it
+```
+
+In the office:
+- `u` switches between the Classic and Workspace UIs;
+- `↑`/`↓` and Enter go through Needs Attention;
+- `t` hides the sidebar;
+- `?` shows every key;
+- `q` quits.
+
+`tmv doctor` checks the setup and prints a fix for each problem. Every command is listed under [CLI](#cli). Upgrading from 0.3.0: install, then run `tmv setup` in each project (details in the [CHANGELOG](CHANGELOG.md)).
 
 ## Summary
 
-Build a terminal app where each agent (Claude, Codex) is a pixel pet walking around a retro office. Its movement shows what the agent is doing. The app reads live status from herdr, which is already installed, and the task board from GitHub Issues (or `TASKS.md`), so v1 needs no change to the agent setup.
+Build a terminal app where each agent (Claude, Codex, or any CLI herdr can start) is a pixel pet walking around a retro office. Its movement shows what the agent is doing. The app reads live status from herdr, which is already installed, and the task board from GitHub Issues (or `TASKS.md`), so v1 needs no change to the agent setup.
 
 - **Look:** a retro game in a character grid, with movement one cell at a time.
 - **Screen:** designed for an 11-inch tablet in Termux, landscape first.
@@ -18,7 +50,7 @@ Two ways to use it, built in this order:
 | Phase | What | When |
 | --- | --- | --- |
 | 1. CLI | `tomville` / `tmv`: the office in the terminal, plus one-shot commands | The two-day weekend build |
-| 2. Publish | One-line install, like herdr: `curl -fsSL …/install.sh \| sh`, plus PyPI | Right after the weekend |
+| 2. Publish | PyPI: `uv tool install tomville` (since 0.1.0); a one-line `install.sh` like herdr's is still planned | Right after the weekend |
 | 3. Web UI | The same office in a browser: `tmv web` | Later |
 
 Both the CLI and the web UI use one shared core (event reader, world model, sprites, settings), so the web UI adds a new front end, not a second app. See [Roadmap](#roadmap).
@@ -715,19 +747,23 @@ One command installs it, and `tomville doctor` shows the whole setup in the term
 
 ### Install
 
-After publishing (phase 2), one line, the same way herdr installs:
+From PyPI (needs Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/DuongAnh1201/tomville/main/install.sh | sh
+curl -LsSf https://astral.sh/uv/install.sh | sh   # only if you don't have uv yet
+uv tool install tomville                          # or: pipx install tomville
+tmv --version
 ```
 
-Or, for people who already use Python tools:
+The latest `main`, before it reaches PyPI:
 
 ```bash
-uv tool install tomville     # or: pipx install tomville
+uv tool install --force git+https://github.com/DuongAnh1201/tomville
 ```
 
-Update with `tmv update`; remove with `tmv uninstall`. Settings in `~/.config/tomville/` stay.
+- **Update:** `uv tool upgrade tomville`, then `tmv setup` in each project with a ville. Close a running office and open it again (`q`, then `tmv`) so it runs the new version.
+- **Remove:** `uv tool uninstall tomville`. Settings in `~/.config/tomville/` and each project's `.tomville/` stay.
+- A one-line `install.sh` like herdr's, and `tmv update` / `tmv uninstall`, are planned (see [Roadmap](#roadmap)).
 
 ### Files Tomville keeps out of git
 
@@ -760,14 +796,7 @@ Most ville state is in the project's git-ignored `.tomville/` (see above). These
 
 **Older villes (#109):** before 1.0, agents could create worktrees beside the repo (`../<repo>-<agent>-<n>`), and `tmv` run from the home folder made `~/.tomville/`. Tomville now keeps worker checkouts in `.tomville/worktrees/<agent>` and refuses the home folder, but never deletes old folders for you: remove old worktrees with `git worktree remove`, and an old `~/.tomville/` by hand.
 
-During the weekend build (phase 1), install straight from GitHub:
-
-```bash
-curl -LsSf https://astral.sh/uv/install.sh | sh
-uv tool install git+https://github.com/DuongAnh1201/tomville
-```
-
-While the repo is private, this works only where `gh` is logged in with access, as on the development tablet.
+To remove a worktree once its branch is merged: `git worktree remove ../<repo>-<agent>-<n>` (it refuses if there are uncommitted changes).
 
 ## CLI
 
@@ -823,6 +852,9 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `new [NAME]` | Create a new ville for this project: name, team shape, agents (kind, model, place), secretary, pets, board, emoji check, and last "Connect a Telegram chat?" (default no). Saved in `.tomville/ville.toml`. Bare `tomville` offers this when the project has no ville yet | `--yes` (accept defaults), `--not-git` (create it outside a git repository), `--claude-settings FILE` (hook file, default `~/.claude/settings.json`) |
 | `telegram setup` / `run` / `status` / `pause` / `resume` / `off` | Optional phone chat for this ville (see [Phone (Telegram)](#phone-telegram)). `off` stops the bot and deletes its token | |
 | `reply TEXT` | Send a reply to Tom's chat. For the lead and the agents in `[telegram] from` | `--diff PR`, `--diff-file FILE` (diff per file in code blocks) |
+| `task new TITLE` / `take N` / `move N COLUMN` / `list` | Task cards on the GitHub board: create, take (moves to doing and labels it), move to `todo` `doing` `review` `done`, list | `--body`, `--agent AGENT`, `--status` |
+| `watch` | Lead only: wait until something changes on GitHub (issues, PRs, reviews, CI), print one line per change, then exit (see [Lead GitHub watcher](#lead-github-watcher)) | `--limit N`, `--json` |
+| `doc` | In a terminal, open the Docs app (see [Shared docs](#shared-docs)) | |
 | `doc list [DIR]` | List docs with title, last editor and last change (default `notes/`) | `--json` |
 | `doc search TEXT [DIR]` | Search titles and content, ignoring case; prints path, section, line number and matching line (default `notes/`) | `--json` |
 | `doc move PATH NEW_PATH` | Move or rename a doc and its history; refuses an existing target | `--as NAME`, `--json` |
@@ -841,19 +873,22 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
 | `down [NAME] [--office \| --agents] [--yes]` | Default/`--office`: close only the office. `NAME`: one owned agent. `--agents`: confirm, then stop all ville agents and the office; pre-existing panes and the caller stay | |
 | `setup probe KIND` | Lead-only, interactive record-only hook check inside herdr; saves evidence and restores the original hooks | `--yes` cannot bypass confirmation |
+| `setup cli AGENT` | Ask one agent's CLI questions again (extra start options, model flag) and save them in the ville | |
 | `setup launcher KIND` | Write a `~/.local/bin` wrapper that runs the real binary, so herdr can detect it (asks first) | |
 | `setup` | Redo parts of setup for this ville: emoji calibration, labels, agent rules, hook | `--yes` (no questions; skips the emoji test unless `--style` is given), `--style`, `--theme`, `--claude-settings FILE` |
-| `pets list` | Show every pet, animated | `--style` |
-| `pets show NAME` | Show one pet's frames and palette | `--style`, `--fps` |
-| `pets new NAME` | Create a pet file to edit | `--from cat` (copy a built-in), `--size 2x3` (tiles × rows) |
-| `pets check NAME` | Check a pet file: sizes, palette letters, emoji width | |
-| `theme list` | Preview all themes | |
+| `pets list` (later) | Show every pet, animated | `--style` |
+| `pets show NAME` (later) | Show one pet's frames and palette | `--style`, `--fps` |
+| `pets new NAME` (later) | Create a pet file to edit | `--from cat` (copy a built-in), `--size 2x3` (tiles × rows) |
+| `pets check NAME` (later) | Check a pet file: sizes, palette letters, emoji width | |
+| `theme list` (later) | Preview all themes | |
 | `config path` / `config show` | Print the settings file location or contents | |
 | `config get KEY` / `config set KEY VALUE` | Read or change one setting, e.g. `config set fps 15` | |
-| `update` (phase 2) | Upgrade to the latest release, like `herdr update` | `--check` (only report) |
-| `uninstall` (phase 2) | Remove the app; keep or delete settings | `--purge` (also delete `~/.config/tomville/`) |
+| `update` (later) | Upgrade to the latest release, like `herdr update` | `--check` (only report) |
+| `uninstall` (later) | Remove the app; keep or delete settings | `--purge` (also delete `~/.config/tomville/`) |
 | `web` (phase 3) | Serve the office in a browser | `--port 8787`, `--host 127.0.0.1` |
 | `completion SHELL` (later) | Print tab-completion for `bash`, `zsh` or `fish` | |
+
+Commands marked *(later)* are planned and not built yet. Until then, use `uv tool upgrade tomville` and `uv tool uninstall tomville`; `--demo` shows every pet and theme.
 
 ### Where settings come from
 
@@ -919,7 +954,7 @@ The watcher makes only read-only `gh issue list` / `gh pr list` calls. It includ
 ### Doctor
 
 ```
-Tomville doctor · v0.2.1
+Tomville doctor · v1.0.0
 
  Environment
   ✔ Python 3.12.3
