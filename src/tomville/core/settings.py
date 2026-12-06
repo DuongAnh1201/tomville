@@ -113,6 +113,7 @@ class OfficeSettings(ReaderSettings):
     style: str = 'emoji'
     theme: str = 'night'
     ui: str = 'classic'  # classic: today's office; workspace: the menu-driven office (#202)
+    ui_notice: str = ''  # set when a saved ui was not an office UI and classic is used instead
     layout: str = 'auto'
     team: str = 'lead'
     lead: str | None = None
@@ -231,6 +232,10 @@ def load_settings(project: Path, *, config: Path | None = None, **overrides: obj
     project_data = read_toml(project / '.tomville/ville.toml')
     data = merge_settings(user_data, project_data)
     data['telegram'] = project_data.get('telegram', {})  # links belong to this ville only
+    ui_notice = ''
+    if data.get('ui', 'classic') not in UI_CHOICES:  # a bad saved choice must not stop the office opening
+        ui_notice = f'ui = {data["ui"]!r} is not an office UI ({" or ".join(UI_CHOICES)}): using classic'
+        data['ui'] = 'classic'
     paths = {'source': 'board.source', 'repo': 'board.repo', 'check_seconds': 'board.check_seconds', 'poll_seconds': 'poll_seconds', 'team': 'team.shape', 'lead': 'team.lead'}
     env_names = {'source': 'BOARD', 'check_seconds': 'BOARD_CHECK', 'poll_seconds': 'POLL'}
     for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still', 'work_categories'):
@@ -246,12 +251,16 @@ def load_settings(project: Path, *, config: Path | None = None, **overrides: obj
                 raise ValueError(f'{key} must be true or false')
             value = value.lower() in ('true', '1')
         set_key(data, paths.get(key, key), value)
+        if key == 'ui':
+            ui_notice = ''  # --ui or TOMVILLE_UI replaces the saved choice
     for assignment in overrides.get('pets') or []:
         name, separator, sprite = assignment.partition('=')
         if not separator or not name or not sprite:
             raise ValueError('--pet must be AGENT=PET')
         data.setdefault('pets', {}).setdefault(name, {})['sprite'] = sprite
-    return settings_from_data(data)
+    settings = settings_from_data(data)
+    settings.ui_notice = ui_notice
+    return settings
 
 
 def set_key(data, key, value):

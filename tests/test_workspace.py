@@ -42,10 +42,14 @@ def board_text(app: WorkspaceApp) -> str:
 def test_classic_stays_the_default_and_ui_is_checked(tmp_path: Path) -> None:
     assert OfficeSettings().ui == 'classic'
     assert load_settings(tmp_path, ui='workspace').ui == 'workspace'
+    with pytest.raises(ValueError, match='ui'):
+        OfficeSettings(ui='fancy')
     path = tmp_path / 'settings.toml'
     path.write_text('ui = "fancy"\n')
-    with pytest.raises(ValueError, match='ui'):
-        load_settings(tmp_path, config=path)
+    settings = load_settings(tmp_path, config=path)  # a bad saved choice opens classic, with a notice (#210)
+    assert settings.ui == 'classic' and "'fancy'" in settings.ui_notice and 'classic' in settings.ui_notice
+    overridden = load_settings(tmp_path, config=path, ui='workspace')
+    assert overridden.ui == 'workspace' and overridden.ui_notice == ''
 
 
 @pytest.mark.parametrize(('argv', 'expected'), [([], TomvilleApp), (['--ui', 'workspace'], WorkspaceApp),
@@ -171,14 +175,14 @@ def test_menu_opens_options_help_and_quits(tmp_path: Path) -> None:
         app = workspace(tmp_path)
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.click('#office-options')
-            assert isinstance(app.screen, MenuScreen) and app.screen.choices == ('Options', 'Help', 'Quit')
+            assert isinstance(app.screen, MenuScreen) and app.screen.choices == ('Options', 'Office UI', 'Help', 'Quit')
             app.action_menu()  # a second click never stacks a second menu
             assert len(app.screen_stack) == 2
             await pilot.press('enter')
             assert isinstance(app.screen, OptionsScreen)
             await pilot.press('escape')
             assert isinstance(app.screen, MenuScreen)
-            await pilot.press('down', 'enter')
+            await pilot.press('down', 'down', 'enter')
             assert isinstance(app.screen, HelpScreen)
             assert 'Open or close the workspace menu' in app.screen.query_one('#help-descriptions').render().plain
             await pilot.press('question_mark')

@@ -38,7 +38,7 @@ class WorkspaceModal(ModalScreen[None]):
 
 
 class MenuScreen(WorkspaceModal):
-    """The workspace menu: Options, Help, Quit."""
+    """The workspace menu: Options, Office UI, Help, Quit."""
 
     CSS = """
     MenuScreen { align: center middle; background: $background 78%; }
@@ -49,7 +49,7 @@ class MenuScreen(WorkspaceModal):
     BINDINGS = [Binding("up", "previous", show=False, priority=True), Binding("down", "next", show=False, priority=True),
                 Binding("enter", "select", show=False), Binding("escape", "close", show=False),
                 Binding("m", "close", show=False)]
-    choices = ("Options", "Help", "Quit")
+    choices = ("Options", "Office UI", "Help", "Quit")
 
     def __init__(self) -> None:
         super().__init__()
@@ -86,6 +86,8 @@ class MenuScreen(WorkspaceModal):
         choice = self.choices[self.selected]
         if choice == "Options":
             self.app.push_screen(OptionsScreen())
+        elif choice == "Office UI":
+            self.workspace.action_choose_ui()  # over the menu: Esc comes back here
         elif choice == "Help":
             self.app.push_screen(HelpScreen())
         else:
@@ -345,6 +347,7 @@ class HelpScreen(WorkspaceModal):
             ("f", "Change the frame rate."),
             ("d", "Render diagnostics."),
             ("s", "Change the pet style."),
+            ("u", "Switch the office UI: Classic or Workspace (remembered)."),
             ("q", "Quit Tomville."))
 
     def compose(self) -> ComposeResult:

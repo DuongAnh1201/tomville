@@ -391,14 +391,23 @@ Colours and your own pet designs are covered in [Custom pets and colours](#custo
 
 ## Office UI: classic or workspace
 
-There are two office UIs. Each user picks one; the classic office is the default and is unchanged.
+There are two office UIs. **Press `u`** in either one to pick the other:
 
-| UI | What it is | Choose it |
-| --- | --- | --- |
-| `classic` | Today's office: the floor, and Attention, Team, Board and Timeline beside it | the default |
-| `workspace` | The same office with a menu, three modes and panels you can resize (based on #125 by IamDavidLe) | `tmv --ui workspace` for one run, or `tmv config set ui workspace` (used at the next start) |
+```
+╭─ Office UI ───────────────────────────────────╮
+│  Office UI:  ◀  Classic ✓   ·   Workspace  ▶  │
+│  ←/→ choose · Enter switch · Esc close        │
+╰───────────────────────────────────────────────╯
+```
 
-Both read the same herdr events, board, timeline and settings, and pets show the same status colours.
+The highlighted name is the one `Enter` picks and `✓` marks the current UI. `←`/`→` (or `↑`/`↓`) move, `Enter` switches at once and `Esc` closes with no change. The agents, board, timeline and Needs Attention items carry over; nothing restarts. The choice is saved as `ui` in your user settings (`~/.config/tomville/settings.toml`), so the next `tmv` opens the same UI. The workspace menu (`m`) has the same chooser under *Office UI*.
+
+| UI | What it is |
+| --- | --- |
+| `classic` | The default: today's office, with the floor, and Attention, Team, Board and Timeline beside it |
+| `workspace` | The same office with a menu, three modes and panels you can resize (based on #125 by IamDavidLe) |
+
+Both read the same herdr events, board, timeline and settings, and pets show the same status colours. A saved `ui` that is neither opens the classic office with a notice. For scripts: `tmv --ui workspace` picks a UI for one run, and `tmv config set ui workspace` saves it without opening the office.
 
 The classic office (`tmv --demo --style ascii`, 100 × 30):
 
@@ -417,7 +426,7 @@ The classic office (`tmv --demo --style ascii`, 100 × 30):
 ▓ Uucodex2                                                                ▓╭─ Board · 60 s ────────╮
 ▓  LOUNGE                         REVIEW                            DOOR   │ T3 todo Write docs    │
 ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ T1 doing Add login    │
- t Sidebar  g Board interval  ⏎ Open attention  q Quit  f FPS  s Style  ? Help
+ t Sidebar  u UI  g Board interval  ⏎ Open attention  q Quit  f FPS  s Style  ? Help
 ```
 
 The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo has more cards so the previews overflow):
@@ -439,14 +448,14 @@ The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo
 │▓  LOUNGE       ·       ·       ·REVIEW ·       ·       ·       ·DOOR   │ │ REVIEW 1 · DONE 1     │
 │▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓│ │ TODO · 4              │
 └────────────────────────────────────────────────────────────────────────┘ ╰───────────────────────╯
- Overview · Office                                       m    t    g    ↵    q    f    d    s    ?
+ Overview · Office                                  m    t    g    ↵    q    f    d    s    u    ?
 ```
 
 (Both trimmed to fit here; rows of empty floor are left out.)
 
 What the workspace adds:
 
-- **Menu** (`m`, or the Menu button): Options, Help, Quit. Options change theme, layout, pet style, frame rate and board check for this run only; `tmv config set` keeps a setting. Render diagnostics (`d`) show the frame rate, its cap and the render cost.
+- **Menu** (`m`, or the Menu button): Options, Office UI, Help, Quit. Options change theme, layout, pet style, frame rate and board check for this run only; `tmv config set` keeps a setting. Render diagnostics (`d`) show the frame rate, its cap and the render cost.
 - **Modes:** `1` Overview (everything), `2` Focus (office, Needs Attention, Team), `3` the full board.
 - **Panels:** `Tab` moves between the office and the panels; each scrolls both ways (`←`/`→`). Drag the grips (`·····`) between panels, or the sidebar's edge, to resize; `Alt+←`/`Alt+→` too. In portrait the sidebar floats over the office, so the office keeps all its rows; `t` hides it.
 - **Task Summary:** the counts per column and each column's first card; `↑`/`↓` select, `Enter` opens a card, `b` the full board, `/` filters by id, title, agent or status.
@@ -465,6 +474,7 @@ What the workspace adds:
 | `B` | Show the board full-screen |
 | `T` | Cycle colour themes |
 | `G` | Cycle how often the GitHub board is checked (15/30/60/120 s) |
+| `U` | Switch the office UI: Classic or Workspace (see [Office UI](#office-ui-classic-or-workspace)) |
 | `?` | Help |
 
 v1 only watches. Approvals still happen in the agent's own pane: the blocked pet tells you where to go, and `Enter` takes you there. Sending prompts from the app comes later (see [Later](#later-any-phase)).
@@ -772,7 +782,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `--board SOURCE` | `github` `tasks-md` `FILE` | Board source for this run; a path means a `TASKS.md`-style file |
 | `--board-check SEC` | number | How often to check GitHub Issues (default 60) |
 | `--layout L` | `auto` `landscape` `portrait` | Force a layout |
-| `--ui U` | `classic` `workspace` | Office UI for this run (see [Office UI](#office-ui-classic-or-workspace)); `tmv config set ui workspace` keeps it, from the next start |
+| `--ui U` | `classic` `workspace` | Office UI for this run, for scripts; in the office, `u` switches and remembers it (see [Office UI](#office-ui-classic-or-workspace)) |
 | `--team SHAPE` | `lead` `pipeline` | Team shape for this run (see [Team shapes](#team-shapes)) |
 | `--poll SEC` | number | Polling interval if herdr's event stream is unavailable (default 1) |
 | `--demo` | | Fake agents and tasks; works without herdr. Good for trying pets and themes |

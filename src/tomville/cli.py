@@ -36,7 +36,7 @@ def common_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument('--layout', choices=('auto', 'landscape', 'portrait'), default=argparse.SUPPRESS)
     parser.add_argument('--ui', choices=('classic', 'workspace'), default=argparse.SUPPRESS,
                         help='office UI for this run: classic (default) or workspace; '
-                             'the saved choice is `tmv config set ui workspace`, used at the next start')
+                             'press u in the office to switch live and remember the choice')
     parser.add_argument('--team', choices=('lead', 'pipeline'), default=argparse.SUPPRESS)
     parser.add_argument('--demo', action='store_true', default=argparse.SUPPRESS, help='fake agents and tasks, no network or herdr')
     parser.add_argument('--still', action='store_true', default=argparse.SUPPRESS, help='jump directly to target positions')
@@ -687,16 +687,12 @@ def main(argv: list[str] | None = None) -> int:
                 and sys.stdin.isatty() and sys.stdout.isatty()
                 and offer_new(args, project, settings)):
             settings = load_settings(project, config=args.config)
-        if settings.ui == 'workspace':
-            from tomville.tui.workspace import WorkspaceApp as TomvilleApp
-        else:
-            from tomville.tui.app import TomvilleApp
+        from tomville.tui.switch import run_office
         previous_no_color = os.environ.get('NO_COLOR')
         if args.no_color:
             os.environ['NO_COLOR'] = '1'
         try:
-            app = TomvilleApp(project=project, settings=settings, live=not settings.demo)
-            app.run()
+            run_office(project, settings, live=not settings.demo, config=args.config)
         finally:
             if previous_no_color is None:
                 os.environ.pop('NO_COLOR', None)
