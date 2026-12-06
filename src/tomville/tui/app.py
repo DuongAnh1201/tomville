@@ -160,7 +160,7 @@ class TomvilleApp(App):
         self.ville = getattr(self.settings, 'name', '') or ville
         self.reader = EventReader(self.project, self.settings)
         self.reader.snapshot = self.load_snapshot
-        self.timeline = TimelineStore(self.project)
+        self.timeline = TimelineStore(self.project, **(getattr(self.settings, 'timeline', None) or {}))
         self.category_scheme = CategoryScheme.load(self.settings) if getattr(self.settings, 'work_categories', False) else None
         self.categorized_timeline = CategorizedTimeline(self.timeline) if getattr(self.settings, 'work_categories', False) else None
         self.attention_rules = AttentionRules()
@@ -186,6 +186,8 @@ class TomvilleApp(App):
     def on_mount(self) -> None:
         self.title = f"{self.ville} · {self.project.name}"
         self._apply_layout(self.size.width, self.size.height)
+        self.timeline.maintain()
+        self.set_interval(3600, self.timeline.maintain)
         records = self.timeline.read()
         self.attention_rules.restore(records)
         timeline = self.query_one(TimelinePanel)
