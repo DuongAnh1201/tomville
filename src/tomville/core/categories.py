@@ -12,7 +12,7 @@ import tomllib
 from typing import TYPE_CHECKING
 
 from tomville.core.models import (
-    AgentAppeared, AgentStatusChanged, Card, CardChanged, DocChanged, Event,
+    Card, CardChanged, DocChanged, Event,
     MessageSent, ReportedEvent, Severity, TimelineEvent, TimelineType,
 )
 from tomville.core.timeline import TimelineStore
@@ -20,7 +20,7 @@ from tomville.core.timeline import TimelineStore
 if TYPE_CHECKING:
     from tomville.core.settings import OfficeSettings
 
-NAME = re.compile(r'[a-z][a-z0-9-]*')
+NAME = re.compile(r'[a-z][a-z0-9_-]*')
 UNKNOWN = 'unknown'
 RESERVED = {UNKNOWN, 'idle', 'blocked'}
 
@@ -38,7 +38,7 @@ def validate(table: object, where: str) -> dict[str, dict[str, object]]:
         raise ValueError(f'{where}: categories must be a table')
     for name, spec in table.items():
         if not isinstance(name, str) or not NAME.fullmatch(name) or name in RESERVED:
-            raise ValueError(f'{where}: category {name!r} must match [a-z][a-z0-9-]*; unknown, idle and blocked are reserved')
+            raise ValueError(f'{where}: category {name!r} must match [a-z][a-z0-9_-]*; unknown, idle and blocked are reserved')
         if not isinstance(spec, dict):
             raise ValueError(f'{where}: categories.{name} must be a table')
         for key, value in spec.items():
@@ -53,14 +53,24 @@ def validate(table: object, where: str) -> dict[str, dict[str, object]]:
 
 
 class CategoryScheme:
-    def __init__(self, categories: list[Category], source: str) -> None:
+    def __init__(self, categories: list[Category], source: str,
+                 skipped_stages: dict[str, str] | None = None) -> None:
         self.categories = {category.name: category for category in categories}
         self.source = source
+        self.skipped_stages = skipped_stages or {}
 
     @classmethod
     def load(cls, settings: OfficeSettings) -> CategoryScheme:
+        skipped: dict[str, str] = {}
         if settings.team == 'pipeline':
-            data = {name: {'label': name, 'words': [name], 'labels': [name]} for name in settings.stages}
+            data = {}
+            for name in settings.stages:
+                if not isinstance(name, str) or not NAME.fullmatch(name):
+                    skipped[str(name)] = 'invalid category name (expected [a-z][a-z0-9_-]*)'
+                elif name in RESERVED:
+                    skipped[name] = 'reserved category name'
+                else:
+                    data[name] = {'label': name, 'words': [name], 'labels': [name]}
             where = 'team.stages'
         else:
             path = files('tomville') / 'categories' / f'{settings.team}.toml'
@@ -74,7 +84,7 @@ class CategoryScheme:
         categories = [Category(name, spec.get('label', name), tuple(spec.get('words', [])),
                                tuple(spec.get('labels', [name]))) for name, spec in merged.items()]
         source = settings.team + (' + ville.toml' if overrides else '')
-        return cls(categories, source)
+        return cls(categories, source, skipped)
 
     def names(self) -> list[str]:
         return list(self.categories)
@@ -125,10 +135,6 @@ def event_text(event: Event) -> str:
         return event.message.text
     if isinstance(event, DocChanged):
         return ' '.join([event.op, event.path, event.section or ''])
-    if isinstance(event, AgentAppeared):
-        return event.agent.status.value
-    if isinstance(event, AgentStatusChanged):
-        return event.new.value
     return ''
 
 
@@ -136,7 +142,8 @@ def categorize(record: TimelineEvent, source_event: Event, scheme: CategorySchem
                task_categories: Mapping[str, str], agent_defaults: Mapping[str, str]) -> CategorizedEvent:
     if record.task_id in task_categories:
         category = scheme.from_label(task_categories[record.task_id])
-        return CategorizedEvent(record, category, category == UNKNOWN)
+        if category != UNKNOWN:
+            return CategorizedEvent(record, category, False)
     default = agent_defaults.get(record.agent)
     if default in scheme.names():
         return CategorizedEvent(record, default, False)

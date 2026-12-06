@@ -59,8 +59,6 @@ def test_bad_agent_default_lists_active_choices() -> None:
         OfficeSettings(agents={'ana': AgentSpec(name='ana', kind='codex', work_category='desing')},
                        categories={'design': {'words': ['figma']}})
     assert str(error.value).endswith('design')
-    with pytest.raises(ValueError, match='team.stages'):
-        OfficeSettings(team='pipeline', stages=('idle',))
 
 
 def test_precedence_inference_and_no_guess_from_names() -> None:
@@ -73,8 +71,10 @@ def test_precedence_inference_and_no_guess_from_names() -> None:
     assert (default.category, default.inferred) == ('design', False)
     guessed = cat.categorize(record, event, scheme, {}, {})
     assert (guessed.category, guessed.inferred) == ('research', True)  # scheme order wins
-    unknown = cat.categorize(record, event, scheme, {'T1': 'not-in-scheme'}, {})
-    assert (unknown.category, unknown.inferred) == ('unknown', True)
+    fallback = cat.categorize(record, event, scheme, {'T1': 'not-in-scheme'}, {})
+    assert (fallback.category, fallback.inferred) == ('research', True)
+    default = cat.categorize(record, event, scheme, {'T1': 'not-in-scheme'}, {'testing': 'review'})
+    assert (default.category, default.inferred) == ('review', False)
     from tomville.core.models import Agent, Status
     appeared = AgentAppeared(Agent('review', 'codex', Status.IDLE, 'pane'))
     result = cat.categorize(timeline.normalize(appeared, {}, now=NOW), appeared, scheme, {}, {})
@@ -221,3 +221,50 @@ def test_doctor_command_category_line(tmp_path: Path, monkeypatch: pytest.Monkey
     text = capsys.readouterr().out
     detail = 'on (lead + ville.toml): ' + ', '.join(NAMES + ['design']) if enabled else 'off'
     assert 'Work categories: ' + detail in text
+
+
+@pytest.mark.parametrize('enabled', [False, True])
+@pytest.mark.parametrize('stages, expected, skipped', [
+    (['spec', 'code_review'], ['spec', 'code_review'], {}),
+    (['Build', 'test'], ['test'], {'Build': 'invalid category name'}),
+    (['spec', 'idle'], ['spec'], {'idle': 'reserved category name'}),
+])
+def test_legacy_pipeline_stages_never_break_loading(
+        enabled: bool, stages: list[str], expected: list[str], skipped: dict[str, str]) -> None:
+    settings = settings_from_data({'team': {'shape': 'pipeline', 'stages': stages}, 'work_categories': enabled})
+    scheme = cat.CategoryScheme.load(settings)
+    assert scheme.names() == expected
+    assert scheme.skipped_stages.keys() == skipped.keys()
+    line = category_check(settings)['detail']
+    for stage, reason in skipped.items():
+        assert reason in scheme.skipped_stages[stage]
+        assert f'{stage} ({reason}' in line
+    if not skipped:
+        assert 'skipped stages' not in line
+
+
+def test_underscore_categories_are_valid_and_explicit_overrides_stay_strict() -> None:
+    settings = settings_from_data({'categories': {'code_review': {'words': ['qa']}},
+                                   'agents': {'ana': {'kind': 'codex', 'work_category': 'code_review'}}})
+    assert cat.CategoryScheme.load(settings).guess('QA') == 'code_review'
+    for name in ('Build', 'idle'):
+        with pytest.raises(ValueError):
+            settings_from_data({'team': {'shape': 'pipeline', 'stages': [name]}, 'categories': {name: {}}})
+        with pytest.raises(ValueError, match='work_category'):
+            settings_from_data({'team': {'shape': 'pipeline', 'stages': [name]},
+                                'agents': {'ana': {'kind': 'codex', 'work_category': name}}})
+
+
+@pytest.mark.parametrize('status', ['working', 'blocked', 'done', 'idle', 'unknown'])
+def test_status_events_never_supply_guess_text(status: str) -> None:
+    from tomville.core.models import Agent, AgentStatusChanged, Status
+    scheme = cat.CategoryScheme.load(OfficeSettings(categories={'review': {'words': [status]}}))
+    agent = Agent('review', 'codex', Status(status), 'pane')
+    for event in (AgentAppeared(agent), AgentStatusChanged('review', Status.UNKNOWN, Status(status))):
+        assert cat.event_text(event) == ''
+        record = timeline.normalize(event, {}, now=NOW)
+        result = cat.categorize(record, event, scheme, {}, {})
+        assert (result.category, result.inferred) == ('unknown', True)
+        default = cat.categorize(record, event, scheme, {}, {'review': 'review'})
+        assert (default.category, default.inferred) == ('review', False)
+    assert 'working' not in cat.CategoryScheme.load(OfficeSettings()).get('development').words

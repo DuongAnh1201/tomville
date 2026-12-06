@@ -40,6 +40,8 @@ def category_check(settings: OfficeSettings) -> dict[str, object]:
 
     scheme = CategoryScheme.load(settings)
     detail = ('on (' + scheme.source + '): ' + ', '.join(scheme.names())) if settings.work_categories else 'off'
+    if scheme.skipped_stages:
+        detail += '; skipped stages: ' + ', '.join(f'{stage} ({reason})' for stage, reason in scheme.skipped_stages.items())
     return dict(name='Work categories', ok=True, detail=detail, fix='', required=False)
 
 def diagnose(project: Path, settings: OfficeSettings, config: Path | None = None) -> dict[str, object]:

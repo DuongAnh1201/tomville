@@ -5,7 +5,7 @@ words = ["planning", "plan", "todo"]
 
 [development]
 label = "Development"
-words = ["development", "implement", "coding", "fix", "fixed", "fixing", "doing", "working"]
+words = ["development", "implement", "coding", "fix", "fixed", "fixing", "doing"]
 
 [research]
 label = "Research"
