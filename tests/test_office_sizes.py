@@ -117,3 +117,36 @@ def test_every_pet_and_name_is_drawn(team, size, monkeypatch):
     text = view.render().plain
     for name in TEAMS[team][2]:
         assert name in text, name
+
+
+@pytest.mark.parametrize("team", TEAMS)
+def test_render_reuses_the_static_floor_cache(team, monkeypatch):
+    world = world_for(team, 130, 40)
+
+    class Size:
+        width, height = 130, 40
+
+    view = OfficeView(world, Sprites("ascii"))
+    monkeypatch.setattr(OfficeView, "size", property(lambda self: Size))
+    first = view.render().plain
+
+    def floor_should_not_be_recomputed(*args):
+        raise AssertionError("static floor was recomputed")
+
+    monkeypatch.setattr(view, "_cell_style", floor_should_not_be_recomputed)
+    assert view.render().plain == first
+
+
+@pytest.mark.parametrize("team", TEAMS)
+def test_render_budget_leaves_time_for_input(team, monkeypatch):
+    world = world_for(team, 130, 40)
+
+    class Size:
+        width, height = 130, 40
+
+    view = OfficeView(world, Sprites("ascii"))
+    monkeypatch.setattr(OfficeView, "size", property(lambda self: Size))
+    view.render()
+    view._render_seconds_ema = 0.1
+    assert view.render_fps(60) == 6
+    assert view.render_fps(5) == 5

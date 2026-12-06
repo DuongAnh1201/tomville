@@ -13,8 +13,7 @@ from importlib.resources import files
 
 from rich.cells import cell_len
 
-STYLES = ("emoji", "ascii")  # what `S` cycles through
-BLOCKS_NOTE = "Block pixels arrive in M12; using ASCII sprites"
+STYLES = ("emoji", "ascii", "blocks")  # what `S` cycles through
 TILE = 2  # cells per sprite
 DEFAULT_PETS = {"claude": "cat", "codex": "dog"}  # by herdr agent kind
 FALLBACK_PET = "sheep"  # every other kind
@@ -40,7 +39,7 @@ def parse_frames(text: str) -> list[str]:
         if lines == [""]:
             continue
         if len(lines) != 1:
-            raise SpriteError("emoji and ascii frames must be one line each")
+            raise SpriteError("sprite frames must be one line each")
         frames.append(lines[0])
     if not frames:
         raise SpriteError("no frames")
@@ -63,11 +62,8 @@ class Sprites:
 
     def __init__(self, style: str = "emoji", pets: dict[str, str] | None = None) -> None:
         self._notes: list[str] = []
-        if style == "blocks":  # a valid setting, but not drawn until Part 2
-            self._notes.append(BLOCKS_NOTE)
-            style = "ascii"
         if style not in STYLES:
-            raise SpriteError(f"unknown style {style!r}; choose from {', '.join(STYLES)}, blocks")
+            raise SpriteError(f"unknown style {style!r}; choose from {', '.join(STYLES)}")
         self.style = style
         self.overrides = dict(pets or {})
         for pet in self.overrides.values():

@@ -43,6 +43,7 @@ class Agent:
     cwd: str = ""
     focused: bool = False
     title: str = ""
+    state_change_seq: int | None = field(default=None, compare=False)
 
     @classmethod
     def from_herdr(cls, data: dict[str, Any]) -> Agent:
@@ -58,6 +59,11 @@ class Agent:
             cwd=data.get("cwd", ""),
             focused=bool(data.get("focused", False)),
             title=data.get("terminal_title_stripped", ""),
+            state_change_seq=(
+                data.get("state_change_seq")
+                if isinstance(data.get("state_change_seq"), int)
+                else None
+            ),
         )
 
 
@@ -94,8 +100,25 @@ class Severity(StrEnum):
     INFO = "info"
     NORMAL = "normal"
     WARNING = "warning"
+    ACTION = "action"
     URGENT = "urgent"
     CRITICAL = "critical"
+
+
+class WorkCategory(StrEnum):
+    """The kind of work associated with an agent, task, or activity event."""
+
+    PLANNING = "planning"
+    DEVELOPMENT = "development"
+    RESEARCH = "research"
+    REVIEW = "review"
+    TESTING = "testing"
+    DOCUMENTATION = "documentation"
+    DEPLOYMENT = "deployment"
+    COORDINATION = "coordination"
+    IDLE = "idle"
+    BLOCKED = "blocked"
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True)
@@ -113,6 +136,12 @@ class TimelineEvent:
     pane_id: str | None = None
     url: str | None = None
     related_event_id: str | None = None
+    work_category: WorkCategory = WorkCategory.UNKNOWN
+    work_category_inferred: bool = True
+    needs_user_action: bool = False
+    title: str | None = None
+    action: str | None = None
+    source_event_sequence: int | None = None
 
 
 @dataclass(frozen=True)
@@ -127,6 +156,10 @@ class AttentionItem:
     pane_id: str | None
     url: str | None
     severity: Severity
+    title: str | None = None
+    action: str | None = None
+    source_event_sequence: int | None = None
+    source_type: TimelineType | None = None
 
 
 @dataclass(frozen=True)
@@ -138,6 +171,7 @@ class Card:
     column: Column
     agent: str | None = None  # from an `agent:<name>` label
     url: str = ""
+    work_category: WorkCategory | None = None
 
 
 @dataclass(frozen=True)
@@ -164,6 +198,7 @@ class AgentStatusChanged:
     name: str
     old: Status
     new: Status
+    state_change_seq: int | None = None
 
 
 @dataclass(frozen=True)
@@ -220,6 +255,11 @@ class ReportedEvent:
     pane_id: str | None = None
     url: str | None = None
     related_event_id: str | None = None
+    work_category: WorkCategory | None = None
+    needs_user_action: bool = False
+    title: str | None = None
+    action: str | None = None
+    source_event_sequence: int | None = None
 
 
 Event = (

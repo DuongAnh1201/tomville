@@ -1,5 +1,6 @@
 """Live data ingestion. Core emits the shared events and never imports the UI."""
 import asyncio
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timezone
 import json
@@ -11,7 +12,7 @@ from tomville.core.board.github import GitHubBoard
 from tomville.core.board.tasks_md import TasksMarkdownBoard
 from tomville.core.models import (
     Agent, AgentAppeared, AgentLeft, AgentStatusChanged, BoardOffline,
-    BoardOnline, CardChanged, CardRemoved, DocChanged, MessageSent, Status,
+    BoardOnline, CardChanged, CardRemoved, DocChanged, Event, MessageSent, Status,
 )
 from tomville.core import docs
 from tomville.core.messages import LogFollower, log_path, repo_root
@@ -83,7 +84,7 @@ class EventReader:
             owners[agent.name] = agent
         return list(owners.values())
 
-    def update_agents(self, agents):
+    def update_agents(self, agents: list[Agent]) -> list[Event]:
         current = {a.pane_id: a for a in self._unique_names(agents)}
         events = []
         for pane, agent in current.items():
@@ -93,7 +94,9 @@ class EventReader:
             elif old.name != agent.name or old.kind != agent.kind:
                 events.extend([AgentLeft(old.name, old.pane_id), AgentAppeared(agent)])
             elif old.status != agent.status:
-                events.append(AgentStatusChanged(agent.name, old.status, agent.status))
+                events.append(AgentStatusChanged(
+                    agent.name, old.status, agent.status, agent.state_change_seq,
+                ))
         events.extend(AgentLeft(a.name, a.pane_id) for pane, a in self.agents.items() if pane not in current)
         self.agents = current
         return events
@@ -108,12 +111,17 @@ class EventReader:
             return []
         events = [BoardOnline()] if self.offline_since else []
         self.offline_since = None
-        events.extend(CardChanged(c, self.cards[c.id].column if c.id in self.cards else None) for c in cards.values() if c != self.cards.get(c.id))
+        events.extend(
+            CardChanged(card, self.cards[card.id].column if card.id in self.cards else None)
+            for card in cards.values()
+            if card.id not in self.cards
+            or replace(self.cards[card.id], work_category=card.work_category) != card
+        )
         events.extend(CardRemoved(key) for key in self.cards.keys() - cards.keys())
         self.cards = cards
         return events
 
-    async def _agents(self, emit):
+    async def _agents(self, emit: Callable[[Event], None]) -> None:
         async def refresh():
             events = []
             try:
@@ -150,9 +158,17 @@ class EventReader:
                     if event in ('pane.agent_status_changed', 'pane_agent_status_changed') and pane in self.agents:
                         agent = self.agents[pane]
                         new = Status.from_herdr(data.get('agent_status'))
-                        self.agents[pane] = replace(agent, status=new)
+                        sequence = data.get('state_change_seq')
+                        if not isinstance(sequence, int):
+                            sequence = agent.state_change_seq
+                        self.agents[pane] = replace(
+                            agent, status=new, state_change_seq=sequence,
+                        )
                         if new != agent.status:
-                            emit(AgentStatusChanged(agent.name, agent.status, new))
+                            emit(AgentStatusChanged(
+                                agent.name, agent.status, new,
+                                sequence if isinstance(sequence, int) else None,
+                            ))
                     else:
                         previous = set(self.agents)
                         await refresh()

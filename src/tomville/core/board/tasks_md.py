@@ -5,6 +5,7 @@ from pathlib import Path
 
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.models import Card, Column
+from tomville.core.presentation import parse_work_category
 
 
 class TasksMarkdownBoard:
@@ -37,9 +38,15 @@ class TasksMarkdownBoard:
                 if all(not c.strip('-: ') for c in cells):
                     continue
                 row = dict(zip(headers, cells, strict=True))
-                if row.get('category', '').strip() not in ('', '-'):
-                    categories[row['id']] = row['category'].strip()
-                cards.append(Card(row['id'], row['title'], Column(row['status'].lower()), row['agent'] if row['agent'] not in ('', '-') else None))
+                category_value = row.get('category', '').strip()
+                if category_value not in ('', '-'):
+                    categories[row['id']] = category_value
+                category = parse_work_category(category_value)
+                cards.append(Card(
+                    row['id'], row['title'], Column(row['status'].lower()),
+                    row['agent'] if row['agent'] not in ('', '-') else None,
+                    work_category=category,
+                ))
             self.cards, self.stamp, self.categories = cards, stamp, categories
             return list(cards)
         except (OSError, ValueError, KeyError) as exc:

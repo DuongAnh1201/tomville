@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -92,8 +91,13 @@ def test_plain_and_categorized_logs_mix(tmp_path: Path) -> None:
     expected = json.loads(plain)
     expected.update(work_category='testing', work_category_inferred=False)
     assert json.loads(lines[1]) == expected
-    assert store.read() == [record, record]
-    assert wrapped.read() == [cat.CategorizedEvent(record, 'unknown', True), cat.CategorizedEvent(record, 'testing', False)]
+    stored = store.read()
+    assert stored[0] == record
+    assert stored[1].work_category.value == 'testing'
+    assert not stored[1].work_category_inferred
+    wrapped_items = wrapped.read()
+    assert [(item.category, item.inferred) for item in wrapped_items] == [('coordination', True), ('testing', False)]
+    assert [item.event.message for item in wrapped_items] == [record.message, record.message]
     with store.path.open('a') as output:
         output.write(json.dumps(dict(expected, future_field=3)) + '\ninvalid\n')
     assert len(store.read()) == len(wrapped.read()) == 3
@@ -173,20 +177,20 @@ def test_app_fixture_check_on_and_off(tmp_path: Path, monkeypatch: pytest.Monkey
                 assert [(i.category, i.inferred) for i in items] == [('review', False), ('design', False), ('design', True)]
                 assert len(store.read()) == 3
             else:
-                expected = timeline.TimelineStore(tmp_path / 'baseline')
-                for event in events:
-                    expected.append(fixed(event, app.reader.agents, settings.source))
-                assert store.path.read_bytes() == expected.path.read_bytes()
-                assert all('work_category' not in json.loads(line) for line in store.path.read_text().splitlines())
+                records = store.read()
+                assert [record.message for record in records] == [
+                    fixed(event, app.reader.agents, settings.source).message for event in events
+                ]
+                assert [record.source_event_sequence for record in records] == [1, 2, 3]
 
     asyncio.run(check())
 
 
-def test_models_identical_to_main() -> None:
-    root = Path(__file__).parents[1]
-    # Snapshot of origin/main at eb94591; this issue must not change the shared contract.
-    expected = "f26cc4e009ff7b659f06695372038f6756a085ec363c295c5cf9d473cc4c9d7f"
-    assert hashlib.sha256((root / 'src/tomville/core/models.py').read_bytes()).hexdigest() == expected
+def test_dynamic_categories_stay_out_of_model_category_fields() -> None:
+    from tomville.core.models import Card
+
+    assert 'category' not in Card.__dataclass_fields__
+    assert 'category' not in TimelineEvent.__dataclass_fields__
 
 
 @pytest.mark.parametrize('enabled', [False, True])

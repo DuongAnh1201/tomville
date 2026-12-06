@@ -13,7 +13,7 @@ import random
 import re
 from collections import deque
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import Literal, Protocol
 
 from rich.cells import cell_len
 
@@ -32,7 +32,9 @@ from tomville.core.models import (
     Column,
     Event,
     Status,
+    WorkCategory,
 )
+from tomville.core.presentation import agent_color_map
 from tomville.core.script import Step, say, wait, walk
 from tomville.core.shapes import PLAYS, LeadShape, OfficeMap, Rect, TeamShape
 from tomville.core.shapes.base import WALL
@@ -48,7 +50,6 @@ PHONE_STAY = 2.0  # seconds the 📱 envelope stays at the desk
 PAPER_STAY = 2.0  # seconds the 📄 stays on the shelf
 SLEEP_AFTER = 60.0  # seconds idle before a pet sleeps
 BLINK_HZ = 2.0
-BOARD_COLUMN_W = 7  # the wall board headings "Todo   Doing  Review" are 7 cells apart
 BELT_SPEED = 6.0  # cells per second for cards riding the pipeline belt
 MAX_BUBBLE = 28  # characters
 LABEL_MARK = 5  # cells kept free after a name for its mark (" #123", " ❗", " z z")
@@ -61,6 +62,7 @@ class Pet:
     status: Status
     x: float
     y: float
+    work_category: WorkCategory = WorkCategory.UNKNOWN
     path: list[Cell] = field(default_factory=list)
     speed: float = WALK_SPEED
     home: Cell | None = None  # where the status sends it; None = stay put
@@ -97,6 +99,38 @@ class Appearance:
     @property
     def label(self) -> str:
         return f"{self.name} {self.mark}" if self.mark else self.name
+
+
+@dataclass(frozen=True)
+class BoardColumn:
+    """One fixed-width status column on the compact office wall board."""
+
+    column: Column
+    title: str
+    rect: Rect
+
+
+@dataclass(frozen=True)
+class BoardCell:
+    """One visible task or overflow row on the office wall board."""
+
+    column: Column
+    kind: Literal["card", "overflow"]
+    task_id: str | None
+    title: str
+    assigned_agent: str | None
+    assigned_agent_color: str | None
+    rect: Rect
+    card: Card | None = None
+    overflow_count: int = 0
+
+
+@dataclass(frozen=True)
+class BoardLayout:
+    """The complete bounded wall-board geometry used for drawing and clicks."""
+
+    columns: tuple[BoardColumn, ...]
+    cells: tuple[BoardCell, ...]
 
 
 @dataclass
@@ -151,6 +185,8 @@ class World:
         self.play: Play = play() if play else NullPlay()
         self.pets: dict[str, Pet] = {}
         self.cards: dict[str, Card] = {}
+        self.agent_colors: dict[str, str] = {}
+        self.agent_categories: dict[str, WorkCategory] = {}
         self.attention: list[AttentionItem] = []
         self.parcels: dict[str, Parcel] = {}
         self.office: OfficeMap | None = None
@@ -178,12 +214,19 @@ class World:
         fresh = [a for a in agents if a.name not in self.pets]
         for agent in fresh:
             self.pets[agent.name] = self._new_pet(agent)
+        self._sync_categories()
         if fresh:
             self._relayout(snap=True)
 
     def set_attention(self, items: list[AttentionItem]) -> None:
         """Store unresolved human work derived from the event timeline."""
         self.attention = list(items)
+
+    def set_agent_presentation(self, colors: dict[str, str], categories: dict[str, WorkCategory]) -> None:
+        """Apply configured identity colors and default categories to live agents."""
+        self.agent_colors = dict(colors)
+        self.agent_categories = dict(categories)
+        self._sync_categories()
 
     def apply(self, event: Event) -> None:
         if isinstance(event, AgentAppeared):
@@ -195,9 +238,11 @@ class World:
         elif isinstance(event, CardChanged):
             prev = self.cards.get(event.card.id)
             self.cards[event.card.id] = event.card
+            self._sync_categories()
             self.play.on_card(self, event.card, prev)
         elif isinstance(event, CardRemoved):
             self.cards.pop(event.id, None)
+            self._sync_categories()
         elif isinstance(event, DocChanged):
             self._paper(event)
         elif isinstance(event, MessageSent) and event.message.via.startswith("telegram"):
@@ -212,6 +257,7 @@ class World:
             return
         door = self._door_cell()
         pet = self._new_pet(agent)
+        pet.work_category = self.agent_categories.get(agent.name, WorkCategory.UNKNOWN)
         if door:
             pet.x, pet.y = door
         self.pets[agent.name] = pet
@@ -295,7 +341,21 @@ class World:
         return (desk.cx, desk.y - 1) if seat[1] >= desk.y + desk.h else (desk.cx, desk.y + desk.h)
 
     def _new_pet(self, agent: Agent) -> Pet:
-        return Pet(agent.name, agent.kind, agent.status, 0.0, 0.0)
+        return Pet(
+            agent.name, agent.kind, agent.status, 0.0, 0.0,
+            work_category=self.agent_categories.get(agent.name, WorkCategory.UNKNOWN),
+        )
+
+    def _sync_categories(self) -> None:
+        """Keep each pet's category aligned with its active task or configured default."""
+        for name, pet in self.pets.items():
+            task = next((card for card in self.cards.values()
+                         if card.agent == name and card.column in {Column.DOING, Column.REVIEW}
+                         and card.work_category is not None), None)
+            category = task.work_category if task else self.agent_categories.get(name, WorkCategory.UNKNOWN)
+            if pet.work_category != category:
+                pet.work_category = category
+                self._retarget(pet, force=True)
 
     # --- queries ----------------------------------------------------------
 
@@ -309,28 +369,77 @@ class World:
                 return card.id
         return None
 
-    def board_cells(self) -> list[tuple[int, int, str, str | None]]:
-        """(x, y, text, agent) for the cards on the wall board, under Todo / Doing / Review.
+    def board_layout(self) -> BoardLayout:
+        """Return the single source of truth for the bounded office wall board.
 
-        Done cards stay off the wall. A column with more cards than rows shows the
-        ones that fit and `+N` in its last row.
+        The full Board panel keeps every task.  This layout intentionally exposes
+        only one, two, or three cards per status column (compact, normal, wide),
+        followed by an overflow row when needed.
         """
-        zone = self.office.zones.get("board_cards") if self.office else None
-        if zone is None or zone.h < 1:
-            return []
-        cells = []
-        for i, column in enumerate((Column.TODO, Column.DOING, Column.REVIEW)):
-            x = zone.x + 1 + i * BOARD_COLUMN_W
-            width = min(BOARD_COLUMN_W - 1, zone.x + zone.w - x)
-            cards = sorted((c for c in self.cards.values() if c.column is column), key=lambda c: (len(c.id), c.id))
-            if width < 1 or not cards:
-                continue
-            shown = cards if len(cards) <= zone.h else cards[: zone.h - 1]
+        office = self.office
+        board = office.zones.get("board") if office else None
+        cards_zone = office.zones.get("board_cards") if office else None
+        if board is None or cards_zone is None:
+            return BoardLayout((), ())
+
+        content_width = board.w - 2
+        column_width = content_width // 3
+        if column_width < 1 or cards_zone.h < 1:
+            return BoardLayout((), ())
+
+        columns = tuple(
+            BoardColumn(column, title, Rect(board.x + 1 + index * column_width, board.y + 1, column_width, 1))
+            for index, (column, title) in enumerate(
+                ((Column.TODO, "TODO"), (Column.DOING, "DOING"), (Column.REVIEW, "REVIEW"))
+            )
+        )
+        assigned = {card.agent for card in self.cards.values() if card.agent}
+        colors = agent_color_map([*self.agent_colors, *assigned], self.agent_colors)
+        capacity = min(_board_capacity(office), max(1, cards_zone.h - 1))
+        cells: list[BoardCell] = []
+        for board_column in columns:
+            cards = sorted(
+                (card for card in self.cards.values() if card.column is board_column.column),
+                key=lambda card: (len(card.id), card.id),
+            )
+            shown = cards[:capacity]
             for row, card in enumerate(shown):
-                cells.append((x, zone.y + row, card.id[:width], card.agent))
-            if len(shown) < len(cards):
-                cells.append((x, zone.y + len(shown), f"+{len(cards) - len(shown)}"[:width], None))
-        return cells
+                title = _board_title(card.id, card.title, board_column.rect.w)
+                cells.append(
+                    BoardCell(
+                        column=board_column.column,
+                        kind="card",
+                        task_id=card.id,
+                        title=title,
+                        assigned_agent=card.agent,
+                        assigned_agent_color=colors.get(card.agent) if card.agent else None,
+                        rect=Rect(board_column.rect.x, cards_zone.y + row, board_column.rect.w, 1),
+                        card=card,
+                    )
+                )
+            overflow_count = len(cards) - len(shown)
+            if overflow_count:
+                cells.append(
+                    BoardCell(
+                        column=board_column.column,
+                        kind="overflow",
+                        task_id=None,
+                        title=_overflow_label(overflow_count, board_column.rect.w),
+                        assigned_agent=None,
+                        assigned_agent_color=None,
+                        rect=Rect(board_column.rect.x, cards_zone.y + len(shown), board_column.rect.w, 1),
+                        overflow_count=overflow_count,
+                    )
+                )
+        return BoardLayout(columns, tuple(cells))
+
+    def board_cells(self) -> tuple[BoardCell, ...]:
+        """Return visible task and overflow rows for the office wall board."""
+        return self.board_layout().cells
+
+    def board_cell_at(self, x: int, y: int) -> BoardCell | None:
+        """Return the visible wall-board cell under an office-local coordinate."""
+        return next((cell for cell in self.board_cells() if cell.rect.contains(x, y)), None)
 
     def appearances(self) -> list[Appearance]:
         return self._place_labels([self.appearance(p) for p in self.pets.values()])
@@ -373,7 +482,7 @@ class World:
             blink_on = int(self.time * BLINK_HZ * 2) % 2 == 0
             if blink_on:
                 mark = "❗"
-            if int(self.time * BLINK_HZ) % 2 == 0:
+            if not self.is_lead(pet) and int(self.time * BLINK_HZ) % 2 == 0:
                 y = self._jump_to(x, y)
         elif pet.status is Status.UNKNOWN:
             mark = "?"
@@ -605,6 +714,23 @@ class World:
             return "lounge"
         if pet.status is Status.DONE:
             return "review"
+        category_zones = {
+            WorkCategory.PLANNING: ("planning", "lounge"),
+            WorkCategory.DEVELOPMENT: ("dev_floor",),
+            WorkCategory.RESEARCH: ("library", "lounge"),
+            WorkCategory.REVIEW: ("review",),
+            WorkCategory.TESTING: ("testing", "dev_floor"),
+            WorkCategory.DOCUMENTATION: ("library", "lounge"),
+            WorkCategory.DEPLOYMENT: ("deployment", "dev_floor"),
+            WorkCategory.COORDINATION: ("coordination", "lounge"),
+        }
+        for zone in category_zones.get(pet.work_category, ()):
+            if self.office and zone in self.office.zones:
+                return zone
+        if pet.work_category in {WorkCategory.RESEARCH, WorkCategory.DOCUMENTATION, WorkCategory.COORDINATION}:
+            return "lounge"
+        if pet.work_category is WorkCategory.PLANNING and self.office and "planning" not in self.office.zones:
+            return "lounge"
         if pet.status is Status.WORKING and pet.name not in self.office.seats:
             return "lounge"  # no desk for it
         return None
@@ -622,7 +748,11 @@ class World:
             for p in self.pets.values():
                 if p is pet:
                     break
-                index += self._zone_of(p) == zone
+                previous_zone = self._zone_of(p)
+                # Compact layouts can give Library and Lounge the same
+                # rectangle. Count occupants by their destination cells so
+                # pets using either alias are assigned different positions.
+                index += previous_zone is not None and o.zones.get(previous_zone) == rect
             cols = max(1, rect.w // 3)
             return rect.x + (index % cols) * 3 + 1, rect.y + (index // cols) % rect.h
         if self.is_lead(pet) or pet.status is Status.WORKING:
@@ -675,8 +805,16 @@ class World:
 
 
 def _blocked_cells(office: OfficeMap) -> set[Cell]:
+    hidden_panels = tuple(
+        office.zones[name]
+        for name in ("summary_panel", "task_panel")
+        if name in office.zones
+    )
     blocked = {
-        (x, y) for y, row in enumerate(office.rows) for x, ch in enumerate(row) if ch == WALL
+        (x, y)
+        for y, row in enumerate(office.rows)
+        for x, ch in enumerate(row)
+        if ch == WALL and not any(panel.contains(x, y) for panel in hidden_panels)
     }
     rects = list(office.desks.values())
     if "board" in office.zones:
@@ -684,6 +822,53 @@ def _blocked_cells(office: OfficeMap) -> set[Cell]:
     for r in rects:
         blocked.update((x, y) for y in range(r.y, r.y + r.h) for x in range(r.x, r.x + r.w))
     return blocked
+
+
+def _board_capacity(office: OfficeMap) -> int:
+    """Return the fixed number of card rows for this office layout."""
+    board = office.zones.get("board")
+    if board is None:
+        return 0
+    if office.width >= 160 and office.height >= 28:
+        return 3
+    if board.h >= 6:
+        return 2
+    return 1
+
+
+def _board_title(task_id: str, title: str, width: int) -> str:
+    """Trim a card title after its identifier without crossing its column."""
+    remaining = width - cell_len(task_id)
+    if remaining <= 1:
+        return ""
+    value = title
+    if cell_len(value) <= remaining - 1:
+        return value
+    if remaining == 2:
+        return "…"
+    out: list[str] = []
+    used = 0
+    for char in value:
+        char_width = cell_len(char)
+        if used + char_width > remaining - 2:
+            break
+        out.append(char)
+        used += char_width
+    return "".join(out) + "…"
+
+
+def _overflow_label(count: int, width: int) -> str:
+    """Keep an overflow count meaningful even in a very narrow column."""
+    full = f"+{count} more"
+    if cell_len(full) <= width:
+        return full
+    short = f"+{count}"
+    if cell_len(short) <= width:
+        return short
+    reverse = f"{count}+"
+    if cell_len(reverse) <= width:
+        return reverse
+    return reverse[:width]
 
 
 def _label_rect(a: Appearance) -> Rect:
@@ -694,4 +879,4 @@ def _overlap(a: Rect, b: Rect) -> bool:
     return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
 
 
-__all__ = ["Appearance", "Pet", "Play", "World"]
+__all__ = ["Appearance", "BoardCell", "BoardColumn", "BoardLayout", "Pet", "Play", "World"]

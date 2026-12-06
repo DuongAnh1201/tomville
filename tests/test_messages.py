@@ -165,8 +165,8 @@ def test_events_panel_shows_who_sent_what(tmp_path):
             app.handle_event(MessageSent(msg('claude', 'codex1', 'Fix the login test')))
             app.handle_event(MessageSent(msg(None, 'claude2', 'Take #4')))
             await pilot.pause()
-            return [str(line.text) for line in app.query_one(EventsPanel).lines]
+            return ["".join(segment.text for segment in line._segments) for line in app.query_one(EventsPanel).lines]
 
     lines = asyncio.run(run())
-    assert any(line.endswith('claude → codex1: Fix the login test') for line in lines)
-    assert any(line.endswith('? → claude2: Take #4') for line in lines)
+    assert any('claude → codex1: Fix the login test' in line for line in lines)
+    assert any('? → claude2: Take #4' in line for line in lines)

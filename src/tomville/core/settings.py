@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 import tomllib
 
+from tomville.core.models import WorkCategory
+from tomville.core.presentation import normalize_agent_color, parse_work_category
+
 
 @dataclass
 class ReaderSettings:
@@ -41,12 +44,13 @@ class AgentSpec:
     branch: str = ''  # worktree branch; empty: the agent's name
     role: str = ''
     email: str = ''  # secretary: the only address it sends to
-    work_category: str | None = None
+    color: str = ''
+    work_category: WorkCategory | str | None = None
 
     def __post_init__(self) -> None:
         if self.work_category is not None and not isinstance(self.work_category, str):
             raise ValueError(f'agents.{self.name}.work_category must be text')
-        for key in ('kind', 'model', 'branch', 'role', 'email'):
+        for key in ('kind', 'model', 'branch', 'role', 'email', 'color'):
             if not isinstance(getattr(self, key), str):
                 raise ValueError(f'agents.{self.name}.{key} must be text')
         if not self.kind:
@@ -55,6 +59,10 @@ class AgentSpec:
             raise ValueError(f'agents.{self.name}.place must be one of {PLACES}')
         if self.role not in ROLES:
             raise ValueError(f'agents.{self.name}.role must be one of {ROLES}')
+        if self.color:
+            object.__setattr__(self, 'color', normalize_agent_color(self.color))
+        if self.work_category is not None:
+            object.__setattr__(self, 'work_category', parse_work_category(self.work_category) or self.work_category)
 
     @property
     def worktree_branch(self) -> str:
@@ -64,11 +72,15 @@ class AgentSpec:
 def agent_specs(table: dict[str, object]) -> dict[str, AgentSpec]:
     if not isinstance(table, dict) or any(not isinstance(v, dict) for v in table.values()):
         raise ValueError('agents must contain one table per agent')
-    known = {'kind', 'model', 'place', 'branch', 'role', 'email', 'work_category'}
+    known = {'kind', 'model', 'place', 'branch', 'role', 'email', 'color', 'work_category'}
     for name, spec in table.items():
         if unknown := set(spec) - known:
             raise ValueError(f'agents.{name}: unknown key {sorted(unknown)[0]}')
-    return {name: AgentSpec(name=name, **spec) for name, spec in table.items()}
+    specs = {name: AgentSpec(name=name, **spec) for name, spec in table.items()}
+    colors = [spec.color for spec in specs.values() if spec.color]
+    if len(colors) != len(set(colors)):
+        raise ValueError('configured agent colors must be unique')
+    return specs
 
 
 def telegram_settings(table):
@@ -94,7 +106,8 @@ def telegram_settings(table):
 class OfficeSettings(ReaderSettings):
     name: str = ''
     watch: bool = False
-    fps: int = 10
+    fps: int = 30
+    performance_mode: str = 'balanced'
     style: str = 'emoji'
     theme: str = 'night'
     layout: str = 'auto'
@@ -124,7 +137,7 @@ class OfficeSettings(ReaderSettings):
         self.telegram = telegram_settings(self.telegram or {})
         if isinstance(self.start_timeout, bool) or not 0 < self.start_timeout <= 300:
             raise ValueError('start_timeout must be between 0 and 300 seconds')
-        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline')}.items():
+        for key, choices in {'fps': (5, 10, 15, 30, 60), 'performance_mode': ('balanced', 'performance'), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline')}.items():
             if getattr(self, key) not in choices:
                 raise ValueError(f'{key} must be one of {choices}')
         if isinstance(self.fps, bool) or not isinstance(self.fps, int):
@@ -189,7 +202,7 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
     return OfficeSettings(
         name=data.get('name', ''), watch=board.get('watch', False), source=board.get('source', 'github'), repo=board.get('repo', ''),
         check_seconds=float(board.get('check_seconds', 60)), poll_seconds=float(data.get('poll_seconds', 1)),
-        fps=data.get('fps', 10), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
+        fps=data.get('fps', 30), performance_mode=data.get('performance_mode', 'balanced'), style=data.get('style', 'emoji'), theme=data.get('theme', 'night'),
         layout=data.get('layout', 'auto'), team=team.get('shape', 'lead'), lead=team.get('lead'),
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
@@ -207,7 +220,7 @@ def load_settings(project: Path, *, config: Path | None = None, **overrides: obj
     data['telegram'] = project_data.get('telegram', {})  # links belong to this ville only
     paths = {'source': 'board.source', 'repo': 'board.repo', 'check_seconds': 'board.check_seconds', 'poll_seconds': 'poll_seconds', 'team': 'team.shape', 'lead': 'team.lead'}
     env_names = {'source': 'BOARD', 'check_seconds': 'BOARD_CHECK', 'poll_seconds': 'POLL'}
-    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still', 'work_categories'):
+    for key in ('source', 'repo', 'check_seconds', 'poll_seconds', 'fps', 'performance_mode', 'style', 'theme', 'layout', 'team', 'lead', 'demo', 'still', 'work_categories'):
         value = os.environ.get('TOMVILLE_' + env_names.get(key, key.upper()))
         if overrides.get(key) is not None:
             value = overrides[key]
@@ -242,7 +255,7 @@ def set_key(data, key, value):
 def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions'}
+    known = {'fps', 'performance_mode', 'style', 'theme', 'layout', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'docs.roots', 'docs.keep_versions'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

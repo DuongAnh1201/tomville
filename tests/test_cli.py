@@ -3,15 +3,31 @@ from dataclasses import replace
 import json
 from pathlib import Path
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
+import tomville.cli as cli
 from tomville.cli import main
 from tomville.core import doctor, status, tasks
 from tomville.core.events import parse_agents
 from tomville.core.settings import OfficeSettings, config_path, load_settings
 
 FIXTURES = Path(__file__).parent / 'fixtures'
+
+
+def test_dev_command_stops_after_preview_quits(tmp_path, monkeypatch):
+    process = SimpleNamespace(returncode=0, poll=lambda: 0)
+    launches = []
+    monkeypatch.setattr(cli, 'source_mtime', lambda project: 1)
+    monkeypatch.setattr(cli, 'source_branch', lambda project: 'test')
+    monkeypatch.setattr(cli.time, 'sleep', lambda seconds: None)
+    monkeypatch.setattr(cli.subprocess, 'Popen', lambda *args, **kwargs: launches.append(args) or process)
+
+    result = cli.dev_command(SimpleNamespace(restart_seconds=0.5, demo=True), tmp_path)
+
+    assert result == 0
+    assert len(launches) == 1
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +61,8 @@ def test_config_roundtrip_and_invalid_value(tmp_path, capsys):
     path = tmp_path / 'settings.toml'
     assert main(['config', 'set', 'fps', '15', '--config', str(path), '--json']) == 0
     assert json.loads(capsys.readouterr().out)['value'] == 15
+    assert main(['config', 'set', 'performance_mode', 'performance', '--config', str(path), '--json']) == 0
+    assert json.loads(capsys.readouterr().out)['value'] == 'performance'
     assert main(['--config', str(path), 'config', 'set', 'theme', 'game-boy']) == 0
     capsys.readouterr()
     assert main(['config', 'get', 'theme', '--config', str(path), '--json']) == 0
@@ -258,7 +276,7 @@ def test_rebased_office_settings_and_demo_snapshot(tmp_path, monkeypatch):
         async with app.run_test(size=(140, 40)) as pilot:
             await pilot.pause()
             assert set(app.world.pets) == {'claude', 'codex1', 'codex2'}
-            assert set(app.world.cards) == {'T1', 'T2', 'T3'}
+            assert set(app.world.cards) == {'T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'}
             assert not any(p.script or p.bubbles for p in app.world.pets.values())
 
     asyncio.run(run())
