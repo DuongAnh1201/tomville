@@ -187,6 +187,21 @@ repo = ""                # owner/name; empty = the project's git remote
 - Agents use `tmv task` instead of long `gh` commands: `tmv task new "Fix login test"`, `tmv task take 12` (adds `status:doing` and the agent's own `agent:` label), `tmv task move 12 review`, `tmv task list`. They call `gh` underneath, and the change shows on the next check.
 - `tmv setup` (and `tmv new`) creates the labels in the repo and writes the rules to `AGENTS.md`, creating it if missing; `tmv up` makes sure of it again before starting agents, and tells every agent to read `AGENTS.md`. A `CLAUDE.md` is kept but gets an `@AGENTS.md` import line instead of its own copy of the rules, so Claude Code reads them once; Tomville never creates a `CLAUDE.md`.
 
+### Reading the workspace board
+
+In the Overview workspace, the board summary numbers are counts of task cards:
+
+| Number | Meaning |
+| --- | --- |
+| `Total` | All cards in the current board, including done cards |
+| `Active` | Cards in **Doing** plus **Review**; work that has started and is not finished |
+| `Blocked` | Non-done cards assigned to an agent whose current agent status is blocked |
+| `Todo`, `Doing`, `Review`, `Done` | Number of cards in each workflow column |
+
+The workflow moves from **Todo** (ready to start), to **Doing** (being worked on), to **Review** (ready for someone to check), and finally **Done** (complete). A task's column is its workflow status. **Blocked** is a separate signal from the agent: it marks an assigned, unfinished card when that agent is blocked, while the card remains in its workflow column. Unassigned cards and cards assigned to agents that are not blocked do not add to the Blocked count.
+
+In the Board workspace, each column shows its count and cards. Overview shows one card from each non-empty column and `+N more` when that column has additional cards; open the Board workspace to see the full list. These counts reflect the board data at its latest refresh.
+
 For the offline source, set `[board] source = "tasks-md"` or run `tmv --board tasks-md`.
 The project file uses this table (extra columns are allowed):
 
