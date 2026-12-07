@@ -1212,3 +1212,7 @@ After Codex setup, review and trust the Tomville hooks in Codex `/hooks`; enable
 Telegram polling and approval decisions run separately from slow herdr commands, notifications and request sends. Callback taps are acknowledged first; acknowledgement errors do not discard a still-pending answer. Request locks cover only local state changes, with a one-second lock deadline; a busy request is skipped by the scan and retried later. Slow lanes have bounded waits and one in-flight worker each, so an outstanding send cannot occupy the polling/decision workers. Bot API requests use 10-second I/O timeouts (30 for the 20-second long poll, 3 for callback acknowledgement), and Telegram-to-agent prompt subprocesses have a 10-second deadline. Request reads no longer rewrite unchanged queue files.
 
 `tmv telegram status` shows the last successful poll in UTC and its age. `tmv doctor` warns when no successful poll has been recorded or it is over two minutes old, with a hint to inspect the bot log/restart it. An active loop iteration taking over 30 seconds logs a heartbeat warning. These diagnostics do not expose the token.
+
+## License
+
+Tomville is licensed under the [Apache License 2.0](LICENSE). Versions 0.1.0 to 1.0.0 were released under the MIT License and stay available under it; the original MIT notice is kept in [NOTICE](NOTICE). "Tomville" is the project's name: the license doesn't grant use of it for other products (Apache 2.0, section 6).
