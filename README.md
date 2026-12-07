@@ -129,6 +129,8 @@ With Markdown enabled, each event also appears in `notes/timeline/YYYY-MM-DD.md`
 
 The flow is **Observe → Decide → Act → Learn**: normalize and store → evaluate urgency → create an Attention item when a person is needed → let the alert policy decide whether to notify → open the relevant pane or task → save the resolution. Configurable alert delivery, timeline filtering, and replay are later phases.
 
+![Classic office with Needs Attention and the event timeline](docs/images/classic-office-timeline.png)
+
 ## How agent status becomes pet behaviour
 
 | herdr status | Pet goes to | Animation | Extra |
@@ -252,6 +254,10 @@ it becomes unreadable. `--board PATH` selects another Markdown file.
 Agents and Tom share Markdown docs. **Project docs** (README, `docs/`, `AGENTS.md`, any `.md` in the repo) change through the normal branch, PR and review. **Team notes** live in `notes/` of the project's main checkout, outside branches; every worktree finds it through `git rev-parse --git-common-dir`, and notes are edited live.
 
 **The Docs app.** Run `tmv doc` with no subcommand in a terminal to browse docs without commands or version tags. Pick a place on the left: *Team notes* (`notes/`), *Project docs* (the other `[docs] roots`) or *Recently deleted*; the header always shows the place and its real folder. The list shows only `.md` docs with their title, last editor and last change; folders open and close; ⚠ marks a conflicted doc and ✎ a Project doc with an open draft. Opening a doc shows it formatted, with an outline of its sections to jump to. The list and the open doc refresh on their own when someone edits through `tmv doc` or saves a file in `notes/`; `r` refreshes by hand. **New** (`n`): a title, a place and a folder (pick one or type a new name; folders are created); the new doc opens. **Edit** (`e`): the whole doc, or, when the cursor is on a heading in the outline, just that section, in a text editor with undo (`Ctrl-T` toggles a formatted preview; install `tomville[syntax]` for Markdown colours). `Ctrl-S` saves through `tmv doc edit`'s safe path from the version you opened, so you never type a tag: other people's changes to other lines are merged in ("merged with codex1's change"); a change to the same lines opens a **clash screen** with their change and three choices: *Merge with markers* (the doc becomes conflicted), *Reload theirs* (your text stays beside it to copy from) or *Cancel*. Quitting or closing with unsaved text asks first. Saves are logged as `tom` (or the agent whose pane runs the app), so watch, the office, the secretary and Telegram see them. **Project docs** change through a PR: Edit and `Ctrl-S` work the same, but save a draft (`tmv doc draft`) instead of writing the file; the header says *Saved as a draft for the lead to open a PR*, the file stays unchanged, the lead's `tmv watch` reports it, and opening the doc again shows the draft text (editing it again updates the same draft). New docs, moves, deletes, restores and conflict fixes for Project docs happen on a branch, so the app refuses them. **History** (`h`): every change to the doc, newest first (who, when, section, what kind), following it across moves, back to its starting version; the highlighted change is shown section by section as *Before* / *After* (or *Added* / *Removed*), not as a raw diff. `r` restores the highlighted version as a new, logged version (asks first; it goes through `tmv doc revert` from the version you opened, so someone's later change to the same lines opens the clash screen). **Conflicts:** `e` on a ⚠ doc opens the resolve view: each conflict shows *ours* (the edit that clashed, and who made it) and *theirs* (what the file had) side by side; keep ours, theirs, both, or write it by hand, then `Ctrl-S` writes the result and clears the mark in one step (logged as `resolve`). It refuses while a choice is missing or a conflict marker is left. **Search** (`/`): type a word or phrase (no case) to see every matching line in the current place with its doc, section and line number; Enter goes to the results, Enter on one opens the doc scrolled to that section. **Move/Rename** (`m`, Team notes): a new file name and folder (pick one or type a new name); it goes through `tmv doc move`, so the history and any ⚠ mark follow the doc. **Delete** (`d`, Team notes): asks first and says it can be restored; the doc then appears under *Recently deleted* (who deleted it and when), where Enter restores its last version, with its history, as a new logged version. `q` quits. Without a terminal (a pipe, a script), `tmv doc` prints its usage as before; the subcommands below stay for agents and scripts. Press `?` from any Docs app screen for a shortcut legend grouped by screen; `Esc` or `?` closes it and returns to your work. The footer shows `? Keys`.
+
+![Docs app showing a Team note with a formatted preview and its outline](docs/images/docs-app-preview.png)
+
+![Docs app shortcut legend for editing and previewing Markdown](docs/images/docs-app-shortcuts.png)
 
 `tmv doc` rules (safety):
 
@@ -432,7 +438,11 @@ There are two office UIs. **Press `u`** in either one to pick the other:
 ╰───────────────────────────────────────────────╯
 ```
 
+![Office UI chooser showing Classic and Workspace](docs/images/office-ui-switcher.png)
+
 The highlighted name is the one `Enter` picks and `✓` marks the current UI. `←`/`→` (or `↑`/`↓`) move, `Enter` switches at once and `Esc` closes with no change. The agents, board, timeline and Needs Attention items carry over; nothing restarts. The choice is saved as `ui` in your user settings (`~/.config/tomville/settings.toml`), so the next `tmv` opens the same UI. The workspace menu (`m`) has the same chooser under *Office UI*.
+
+![Workspace menu with the Office UI option](docs/images/workspace-menu.png)
 
 | UI | What it is |
 | --- | --- |
@@ -495,6 +505,8 @@ The workspace UI (`tmv --demo --ui workspace --style ascii`, 100 × 30; the demo
 └────────────────────────────────────────────────────────────────────────┘ ╰───────────────────────╯
  Overview · Office                                  m    t    g    ↵    q    f    d    s    u    ?
 ```
+
+![Workspace office with Planning, Dev Floor, Review and Library rooms](docs/images/workspace-four-rooms.png)
 
 (The classic capture is trimmed to fit here; rows of empty floor are left out.)
 
