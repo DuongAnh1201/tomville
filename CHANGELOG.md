@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### License
+
+- **Tomville is now licensed under the Apache License 2.0**, instead of MIT. It's still free for everyone, companies included. It adds a patent grant from contributors, makes clear that the "Tomville" name isn't licensed, and covers contributions. Versions 0.1.0 to 1.0.0 stay MIT. The original MIT notice is kept in the new `NOTICE` file, which copies of Tomville must keep (#232).
+
 ## 1.0.0 (2026-12-06)
 
 The first stable release. Highlights:

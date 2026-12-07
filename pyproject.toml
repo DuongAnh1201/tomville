@@ -3,8 +3,8 @@ name = "tomville"
 version = "1.0.0"
 description = "A retro game view of your agent team, built on top of herdr"
 readme = "docs/pypi.md"
-license = "MIT"
-license-files = ["LICENSE"]
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "Tom Nguyen", email = "tomnguyen6766@gmail.com" }]
 keywords = ["herdr", "agents", "claude", "codex", "tui", "textual", "terminal", "game"]
@@ -49,7 +49,7 @@ build-backend = "hatchling.build"
 packages = ["src/tomville"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src/tomville", "tests", "scripts", "docs/pypi.md", "README.md", "LICENSE"]
+include = ["src/tomville", "tests", "scripts", "docs/pypi.md", "README.md", "LICENSE", "NOTICE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

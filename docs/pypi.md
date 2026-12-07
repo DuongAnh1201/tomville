@@ -97,4 +97,4 @@ In the office: `f` frame rate, `s` sprite style (emoji or ASCII), `g` board chec
 - Source, full design and issues: <https://github.com/DuongAnh1201/tomville>
 - herdr: <https://herdr.dev>
 
-MIT licensed.
+Licensed under the Apache License 2.0 (versions up to 1.0.0: MIT).
