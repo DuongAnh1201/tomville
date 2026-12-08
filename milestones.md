@@ -163,6 +163,7 @@ Done 2026-10-17 · PR #16, PR #21
 - [x] New worktree and pane worker checkouts live under `.tomville/worktrees/<agent>`; both places reuse existing branch checkouts in place and shutdown keeps them (#196; offline tests passed, live Check pending)
 - [x] Agents keep one worktree: the worker startup prompt and the rules block name `.tomville/worktrees/<name>` and forbid `git worktree add`; ville commands refuse the home folder and folders outside git, and `tmv new` asks first (`--not-git`) (#197, claude2)
 - [x] Plain `tmv` offers startup for missing lead-team agents; validated `team.autostart` ask/yes/no and a Needs Attention hint (#217; offline tests passed, live Check pending)
+- [x] Doctor warns about external worktrees with branch/dirty state and bounded Git checks; README documents global files (#198; offline scratch Check passed)
 
 **Check:** fresh install → `tmv new` → `tmv` shows the real team in both shapes, end to end. Auto setup: in a fresh herdr session with no ville, `tmv up` and answers only → every agent in `tmv status`, workers in their own worktrees, office tab open; `tmv up` again starts nothing; npm Codex without the launcher → `tmv up` names the pane, process and fix; `tmv down` → office gone, agents working; `tmv down --agents --yes` → ville agents stopped, owned panes gone, pre-existing panes and worktrees kept.
 

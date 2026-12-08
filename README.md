@@ -796,17 +796,20 @@ Tomville writes local, generated files into the project: its state in `.tomville
 - The agents' rules in `AGENTS.md` say never to commit these files, and to fix `.gitignore` with `tmv setup` if one shows as untracked.
 - To opt out: `tmv new --no-gitignore` or `tmv setup --no-gitignore`.
 
-### Files outside the project
+### What Tomville writes outside your project
 
-Most ville state is in the project's git-ignored `.tomville/` (see above). These are written elsewhere:
+Most ville state is in the project's git-ignored `.tomville/` (see above). User settings honor `TOMVILLE_CONFIG` / `--config`; Claude hook paths honor `CLAUDE_CONFIG_DIR` / `--claude-settings`, and Codex hooks honor `CODEX_HOME`. Defaults and files owned by the underlying tools are listed here:
 
 | Path | What | When |
 | --- | --- | --- |
 | `~/.config/tomville/` | `settings.toml`, your sprites, `leads.json` (lead pane registry, mode 600), `telegram/<id>.toml` (bot token, mode 600) | Settings, Telegram setup, lead startup |
 | `~/.claude/settings.json` | Five `tmv hook` entries (direct-prompt guard, Telegram questions and approvals). These are **global**: they run in every Claude Code session on the machine and do nothing outside a ville | `tmv new`, `tmv setup hook` |
+| `~/.codex/hooks.json` | Global Codex hooks (also used in every Codex session); inactive outside a ville. `CODEX_HOME` overrides the folder | `tmv new`, `tmv setup hook` |
+| `~/.codex/config.toml` | Codex owns configuration and hook trust hashes. Tomville does **not** write this file; you review/trust hooks in `/hooks` | Codex setup by the user |
+| `~/.herdr/` | herdr owns its terminal/session state and older worktrees under `worktrees/`; Tomville invokes herdr but does not maintain its state format | herdr sessions and worktrees created before #196 |
 | `~/.local/bin/<kind>` | Native Codex launcher (the old file is kept as `.bak`) | `tmv setup launcher codex`, after you confirm |
 
-**Older villes (#109):** before 1.0, agents could create worktrees beside the repo (`../<repo>-<agent>-<n>`), and `tmv` run from the home folder made `~/.tomville/`. Tomville now keeps worker checkouts in `.tomville/worktrees/<agent>` and refuses the home folder, but never deletes old folders for you: remove old worktrees with `git worktree remove`, and an old `~/.tomville/` by hand.
+**Older villes (#109):** worktrees may remain beside the repo, in `/tmp`, or under `~/.herdr/worktrees/`. New worker checkouts use `.tomville/worktrees/<agent>`; existing checkouts are reused in place. `tmv doctor` warns about every checkout outside the managed folder, excluding the main checkout. It shows the path, branch and `uncommitted changes` when dirty, with the same list in `--json`. Git checks have bounded timeouts; unavailable status is marked explicitly. The warning never fails the doctor run. Finish or commit the work before using `git worktree remove <path>` yourself. Tomville never moves or deletes these checkouts. It also refuses the home folder as a ville; old `~/.tomville/` state is left untouched.
 
 To remove a worktree once its branch is merged: `git worktree remove ../<repo>-<agent>-<n>` (it refuses if there are uncommitted changes).
 
