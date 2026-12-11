@@ -342,10 +342,25 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 **Done:** 2026-12-04 · PR #154. Accepted by Tom after using the app himself ("it's good for now"). Not every step of the Check above was run live; the merge, clash, history and draft paths are covered by the tests in #127–#132 and #146.
 
+## M22 · Windows
+
+Windows users run Tomville in WSL2 (Ubuntu) first. Native Windows waits until herdr supports it (see [idea.md](idea.md), *Windows*).
+
+- [ ] WSL2 (Ubuntu): live check on a Windows machine, then a README *Windows* section with the confirmed install steps (#199)
+- [ ] Native Windows, only once herdr runs on Windows:
+    - portable file locks instead of `fcntl` (`core/locks.py`, `core/docs.py`, `core/telegram.py`);
+    - herdr's connection without a Unix socket;
+    - hooks without a POSIX shell;
+    - no `#!/bin/sh` launcher;
+    - a `windows-latest` CI job.
+
+**Check:** on Windows 10/11 with WSL2 Ubuntu, a fresh install of `uv`, herdr and Tomville. In a scratch git repo: `tmv new` → `tmv up` shows the team in the office → `tmv setup` → `tmv doctor` reports no problems → `tmv down --agents --yes` stops the team. Note the Windows, WSL and Ubuntu versions.
+
 ---
 
 ## Changes
 
+- 2026-12-05: M22 Windows added at Tom's request (#200): WSL2 (Ubuntu) first, with a live check on a Windows machine (#199); native Windows waits until herdr supports Windows. Tomville doesn't start natively today (it needs `fcntl`).
 Notes about changes to the plan, newest first.
 
 - 2026-12-07: License changed from MIT to Apache 2.0 (Tom's decision, #232). Versions up to 1.0.0 stay MIT; the MIT notice is kept in `NOTICE`. The M8 "Licence chosen (MIT)" task above is history.

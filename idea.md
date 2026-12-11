@@ -278,6 +278,18 @@ Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing 
 - Project docs follow the PR rule: the app saves Tom's edit as a draft in `.tomville/doc-drafts/`; the lead applies it on a branch and opens the PR. Nothing is written to `main`.
 - Later: open the same app from the office.
 
+## Windows (M22)
+
+Decided with Tom on 2026-12-05 (#200):
+- **Windows users run Tomville in WSL2 (Ubuntu) first.** Inside WSL2, herdr's installer sees Linux, so Tomville should run as on Ubuntu. That needs one live check on a Windows machine before the README promises it (#199).
+- **Native Windows waits on herdr.** herdr supports only Linux and macOS, and Tomville is built on it. Tomville also needs Unix today:
+  - `fcntl` file locks (`core/locks.py`, `core/docs.py`, `core/telegram.py`), so even `tmv --demo` fails at import;
+  - herdr's Unix socket for live status;
+  - POSIX shell hooks;
+  - the `#!/bin/sh` Codex launcher.
+
+  Porting only Tomville would give a demo with no team, so it isn't worth doing before herdr runs on Windows.
+
 ## Later updates
 
 Ideas saved for after the current plan. Not in any milestone yet.
