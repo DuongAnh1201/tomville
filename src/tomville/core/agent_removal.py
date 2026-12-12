@@ -14,7 +14,7 @@ from tomville.core import agents, clis, messages, team, ville
 from tomville.core.commands import run_command
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.board.tasks_md import TasksMarkdownBoard
-from tomville.core.settings import OfficeSettings, load_settings, read_toml, settings_from_data
+from tomville.core.settings import OfficeSettings, config_path, merge_settings, read_toml, settings_from_data
 
 
 @dataclass
@@ -28,6 +28,14 @@ class Plan:
     tip: str | None
     repo: str
     jobs: list[str]
+
+
+def configuration(project: Path, config: Path | None = None) -> OfficeSettings:
+    """Mutation policy comes from persisted settings, never UI/environment role overrides."""
+    data = read_toml(ville.ville_path(project))
+    merged = merge_settings(read_toml(config_path(config)), deepcopy(data))
+    merged['telegram'] = data.get('telegram', {})
+    return settings_from_data(merged)
 
 
 def matches(agent: dict[str, object], record: dict[str, object], name: str) -> bool:
@@ -74,11 +82,21 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
         panes = team.herdr(project, 'pane', 'list', timeout=5)['panes']
         if not isinstance(snapshot, list) or not isinstance(panes, list):
             raise ValueError('invalid herdr snapshot')
-        caller = next((a for a in snapshot if a['pane_id'] == os.environ.get('HERDR_PANE_ID')), None)
+        caller_pane = os.environ.get('HERDR_PANE_ID')
+        caller = next((a for a in snapshot if a['pane_id'] == caller_pane), None)
+        lead_records = ([record_for(state, settings.lead, settings.lead), state['agents'].get(settings.lead, {})]
+                        if settings.lead else [])
+        authority_error = 'only the lead pane or a human may remove an agent; workers and the secretary cannot'
         if caller is not None:
-            lead_records = [record_for(state, settings.lead, settings.lead), state['agents'].get(settings.lead, {})]
-            if not settings.lead or not any(matches(caller, record, settings.lead) for record in lead_records):
-                raise ValueError('only the lead pane or a human may remove an agent; workers and the secretary cannot')
+            if not any(matches(caller, record, settings.lead) for record in lead_records):
+                raise ValueError(authority_error)
+        elif caller_pane:
+            recorded_worker = any(who != settings.lead and record.get('pane') == caller_pane
+                                  for who, record in state['agents'].items())
+            pane = next((p for p in panes if p['pane_id'] == caller_pane), None)
+            unidentified_agent = pane and (pane.get('agent') or pane.get('agent_session'))
+            if recorded_worker or (unidentified_agent and not any(matches(pane, record, settings.lead) for record in lead_records)):
+                raise ValueError(authority_error)
     except (OSError, subprocess.SubprocessError, KeyError, TypeError) as exc:
         raise ValueError(f'cannot check herdr/team ownership; nothing changed: {exc}') from exc
     spec = settings.agents[name]
@@ -210,6 +228,9 @@ def refuse_jobs(plan: Plan) -> None:
 def remove(project: Path, settings: OfficeSettings, name: str, *, yes: bool = False, delete_label: bool = False,
            confirm: Callable[[str], bool] | None = None, config: Path | None = None,
            say: Callable[[str], None] = print) -> int:
+    if settings.demo:
+        raise ValueError('remove cannot change a demo team')
+    settings = configuration(project, config)
     plan = inspect(project, settings, name)
     refuse_jobs(plan)
     stop = 'stop its owned agent/pane' if plan.owned else 'keep the pre-existing agent/pane'
@@ -220,7 +241,7 @@ def remove(project: Path, settings: OfficeSettings, name: str, *, yes: bool = Fa
         say('remove: cancelled')
         return 0
     # A human may take time to answer: repeat every check before the first mutation.
-    settings = load_settings(project, config=config)
+    settings = configuration(project, config)
     plan = inspect(project, settings, name)
     refuse_jobs(plan)
     if plan.owned:
@@ -263,7 +284,7 @@ def remove(project: Path, settings: OfficeSettings, name: str, *, yes: bool = Fa
             state.pop(key, None)
     team.save_state(project, state)
     say('record: removed agent entry')
-    updated = load_settings(project, config=config)
+    updated = configuration(project, config)
     changed = ville.install_rules(project, updated)
     say('rules: ' + (', '.join(path.name for path in changed) if changed else 'already current'))
     failed = 0

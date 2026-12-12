@@ -425,3 +425,26 @@ def test_inherited_agent_cannot_silently_reappear(h: Harness) -> None:
     with pytest.raises(ValueError, match='inherited from user settings'):
         removal.remove(h.project, load_settings(h.project), 'w2', yes=True)
     assert preserved(h.project) == before
+
+
+def test_undetected_worker_is_not_treated_as_a_human(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv('HERDR_PANE_ID', 'w1-pane')
+    h.live[:] = [a for a in h.live if a['name'] != 'w1']
+    before = preserved(h.project)
+    with pytest.raises(ValueError, match='only the lead pane or a human'):
+        removal.remove(h.project, load_settings(h.project), 'w2', yes=True)
+    assert preserved(h.project) == before
+
+
+@pytest.mark.parametrize('source', ['flag', 'environment'])
+def test_ephemeral_lead_override_cannot_authorize_worker(h: Harness, monkeypatch: pytest.MonkeyPatch, source: str) -> None:
+    monkeypatch.setenv('HERDR_PANE_ID', 'w1-pane')
+    args = ['remove', 'w2', '--yes', '-C', str(h.project)]
+    if source == 'flag':
+        args += ['--lead', 'w1']
+    else:
+        monkeypatch.setenv('TOMVILLE_LEAD', 'w1')
+    before = preserved(h.project)
+    with pytest.raises(SystemExit) as error:
+        cli.main(args)
+    assert error.value.code == 2 and preserved(h.project) == before
