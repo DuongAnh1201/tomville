@@ -572,15 +572,18 @@ def agent_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
         return 0
     check_project('setup', project, False)
     interactive = sys.stdin.isatty() and sys.stdout.isatty()
-    if not args.yes and not interactive:
-        raise ValueError('agent add requires a terminal or --yes for defaults')
+    def ask(question: str, default: str) -> str:
+        if not interactive:
+            raise ValueError('agent add requires a terminal or --yes for unanswered questions')
+        return prompt(question, default)
+
     options = agents.AddOptions(args.name, args.kind, args.model, args.place, args.role,
                                 args.agent_pet, args.color, args.yes, args.no_start)
 
     def confirm_start(name: str) -> bool:
         return input(f'Start {name} now? [Y/n] ').strip().lower() in ('', 'y', 'yes')
 
-    return agents.add(project, settings, options, prompt, interactive=interactive,
+    return agents.add(project, settings, options, ask, interactive=interactive,
                       confirm_start=confirm_start, config=args.config)
 
 

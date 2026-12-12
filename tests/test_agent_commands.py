@@ -261,3 +261,16 @@ def test_asks_for_name_and_reserves_lead_and_stages(project: Path) -> None:
         with pytest.raises(ValueError, match='already in the team'):
             agents.add(project, settings, agents.AddOptions(name, yes=True), default)
         assert ville.ville_path(project).read_bytes() == before
+
+
+def test_complete_flags_work_noninteractively_without_yes(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr('sys.stdin.isatty', lambda: False)
+    monkeypatch.setattr('sys.stdout.isatty', lambda: False)
+    assert cli.main(['agent', 'add', 'complete', '--kind', 'codex', '--model', '', '--place', 'worktree',
+                     '--role', 'worker', '--pet', 'cat', '--color', '#123456', '--no-start', '-C', str(project)]) == 0
+    assert 'complete' in load_settings(project).agents
+    before = ville.ville_path(project).read_bytes()
+    with pytest.raises(SystemExit) as error:
+        cli.main(['agent', 'add', 'incomplete', '--kind', 'codex', '--no-start', '-C', str(project)])
+    assert error.value.code == 2
+    assert ville.ville_path(project).read_bytes() == before
