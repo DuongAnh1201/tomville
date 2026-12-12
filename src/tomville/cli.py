@@ -63,6 +63,13 @@ def build_parser() -> argparse.ArgumentParser:
     agent_add.add_argument('--color')
     agent_add.add_argument('--yes', action='store_true', help='use defaults for unanswered questions')
     agent_add.add_argument('--no-start', action='store_true', help='save the agent without offering startup')
+    role = commands.add_parser('role', help='give an agent the lead, worker or secretary role (the lead role: Tom only)')
+    common_options(role)
+    role.add_argument('name', help='the agent in this ville')
+    role.add_argument('role', choices=('lead', 'worker', 'secretary'))
+    role.add_argument('--yes', action='store_true', help="skip the confirmation (the checks still run)")
+    role.add_argument('--email', help="the secretary's email, when the ville has none")
+    role.add_argument('--no-restart', action='store_true', help="don't offer to restart the agents concerned")
     status = commands.add_parser('status', help='print the team and board')
     common_options(status)
     status.add_argument('--watch', nargs='?', const=1, type=float, metavar='SEC')
@@ -466,7 +473,7 @@ def gitignore_step(args: argparse.Namespace) -> list[str]:
 
 # Commands that use a ville: refused in the home folder and outside a git repository (#197).
 VILLE_COMMANDS = frozenset({None, 'up', 'down', 'status', 'task', 'send', 'watch', 'doc', 'setup', 'new',
-                            'timeline', 'telegram', 'reply'})
+                            'timeline', 'telegram', 'reply', 'role'})
 HOME_REFUSAL = '~ is your home folder; run tmv inside a project (a git repository)'
 
 
@@ -585,6 +592,31 @@ def agent_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
 
     return agents.add(project, settings, options, ask, interactive=interactive,
                       confirm_start=confirm_start, config=args.config)
+
+
+def in_terminal() -> bool:
+    """A person at a terminal: both stdin and stdout are TTYs."""
+    return sys.stdin.isatty() and sys.stdout.isatty()
+
+
+def role_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
+    from tomville.core import roles
+
+    settings = load_settings(project, config=args.config)  # the ville's own lead, never a --lead override
+    terminal = in_terminal()
+
+    def ask(question: str, default: str) -> str:
+        if not terminal:
+            raise ValueError("tmv role needs a terminal for this question, or --email / --yes")
+        return prompt(question, default)
+
+    def yes_no(question: str) -> bool:
+        answer = input(question).strip().lower()
+        return answer in ('y', 'yes') or (question.endswith('[Y/n] ') and answer == '')
+
+    options = roles.RoleOptions(args.yes, args.email, args.no_restart)
+    return roles.change(project, settings, args.name, args.role, options, terminal=terminal, ask=ask,
+                        confirm=yes_no, config=args.config)
 
 
 def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettings, command: str,
@@ -717,6 +749,8 @@ def main(argv: list[str] | None = None) -> int:
         check_project(args.command, project, settings.demo)
         if args.command == 'agent':
             return agent_command(args, project, settings)
+        if args.command == 'role':
+            return role_command(args, project, settings)
         if args.command == 'watch':
             from tomville.core import watch
             from tomville.core.messages import repo_root
