@@ -275,6 +275,8 @@ def up(project: Path, settings: OfficeSettings, *, open_office: bool = True, onl
     caller = next((a for a in agents if a['pane_id'] == os.environ.get('HERDR_PANE_ID')), None)
     if only is not None:
         caller = None  # Adding one agent must not adopt its caller as a new lead.
+    if caller and caller.get('name') in settings.agents and caller['name'] != settings.lead:
+        caller = None  # Another configured agent never takes the lead role this way; Tom uses tmv role (#238).
     lead = (caller.get('name') or settings.lead) if caller else settings.lead
     lead_pane = caller['pane_id'] if caller else None
     if only is not None:
@@ -369,6 +371,7 @@ def up(project: Path, settings: OfficeSettings, *, open_office: bool = True, onl
                 leads.register(project, pane)
             run_command(['tmv', '-C', str(project), 'send', name, first_prompt(spec, lead, settings.agents, project)], project)
             owned['prompt_sent'] = True
+            restarted(state, name)
             save_state(project, state)
             rows.append(dict(agent=name, place=spec.place, pane=pane, result='started'))
         except ERRORS as exc:
@@ -380,6 +383,16 @@ def up(project: Path, settings: OfficeSettings, *, open_office: bool = True, onl
     if settings.telegram['enabled']:
         rows.append(open_app_tab(project, settings, state, 'telegram', ['tmv', '-C', str(project), 'telegram', 'run']))
     return rows
+
+
+def restarted(state: dict[str, object], name: str) -> None:
+    """`name` started with fresh instructions: drop it from a pending role change (#238)."""
+    change = state.get('role_change')
+    names = change.get('restart') if isinstance(change, dict) else None
+    if isinstance(names, list) and name in names:
+        names.remove(name)
+        if not names:
+            state.pop('role_change')
 
 
 def open_app_tab(project, settings, state, label, command):
