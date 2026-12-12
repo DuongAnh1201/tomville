@@ -129,9 +129,11 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
             branch = run_command(['git', '-C', str(worktree), 'branch', '--show-current'], project, timeout=5)
             if branch:
                 branches.add(branch)
-            history = run_command(['git', '-C', str(worktree), 'reflog', 'show', 'HEAD', '--format=%gs'], project, timeout=5)
+            history = run_command(['git', '-C', str(worktree), 'reflog', 'show', 'HEAD', '--format=%H%x00%gs'], project, timeout=5)
             for line in history.splitlines():
-                match = re.fullmatch(r'checkout: moving from (\S+) to (\S+)', line)
+                oid, _, message = line.partition('\0')
+                commits.add(oid)
+                match = re.fullmatch(r'checkout: moving from (\S+) to (\S+)', message)
                 if match:
                     branches.update(match.groups())
             commits.add(tip)
@@ -140,7 +142,12 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
             ref, _, oid = line.partition('\0')
             if ref.removeprefix('refs/heads/') in branches:
                 commits.add(oid)
+        if commits:
+            # A published tip proves all its ancestors are stored on GitHub too.
+            tips = run_command(['git', 'merge-base', '--independent', *sorted(commits)], project, timeout=5)
+            commits = set(tips.splitlines())
     except (OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        commits.clear()
         jobs.append(f'cannot check worktree jobs: {exc}')
     repo = settings.repo
     try:
@@ -166,7 +173,7 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
                 if not isinstance(commit, dict) or commit.get('sha') != oid:
                     raise ValueError('commit identity mismatch')
             except (OSError, subprocess.SubprocessError, ValueError, TypeError) as exc:
-                jobs.append(f'agent branch commit {oid} is not verified on GitHub (unpublished or unavailable): {exc}')
+                jobs.append(f'worktree/branch commit {oid} is not verified on GitHub (unpublished or unavailable): {exc}')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         jobs.append(f'cannot check GitHub jobs: {exc}')
     if settings.source != 'github':
