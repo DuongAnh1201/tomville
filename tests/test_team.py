@@ -905,3 +905,24 @@ def test_up_can_keep_office_in_callers_pane(runtime: tuple) -> None:
     assert rows[0]['result'] == 'started'
     assert not any(row['agent'] == 'office' for row in rows)
     assert not any(args[1:3] == ['tab', 'create'] and 'office' in args for args, kw in calls)
+
+
+def test_up_only_starts_selected_worker_and_keeps_lead(runtime: tuple, monkeypatch: pytest.MonkeyPatch) -> None:
+    project, calls, agents, panes, tabs = runtime
+    lead = recorded('herdr_named_agents.json')['result']['agents'][0]
+    lead.update(name='boss', pane_id='lead-pane', agent_status='idle')
+    agents.append(lead)
+    outsider = dict(lead, name='outside', pane_id='caller-pane')
+    agents.append(outsider)
+    monkeypatch.setenv('HERDR_PANE_ID', 'caller-pane')
+    conf = settings(boss=AgentSpec('boss', 'claude', place='here'),
+                    selected=AgentSpec('selected', 'codex', place='pane'),
+                    absent=AgentSpec('absent', 'claude'))
+    rows = team.up(project, conf, open_office=False, only='selected')
+    assert [row['agent'] for row in rows] == ['selected']
+    assert rows[0]['result'] == 'started'
+    assert [args[3] for args, kw in calls if args[1:3] == ['agent', 'start']] == ['selected']
+    assert not any(args[1:3] == ['agent', 'rename'] for args, kw in calls)
+    split = next(args for args, kw in calls if args[1:3] == ['pane', 'split'])
+    assert split[3] == 'lead-pane'
+    assert conf.lead == 'boss'

@@ -263,16 +263,22 @@ def agent_cli_args(spec: AgentSpec, user: Mapping[str, Mapping[str, object]] | N
     return args
 
 
-def up(project: Path, settings: OfficeSettings, *, open_office: bool = True) -> list[dict[str, object]]:
+def up(project: Path, settings: OfficeSettings, *, open_office: bool = True, only: str | None = None) -> list[dict[str, object]]:
     if os.environ.get('HERDR_ENV') != '1':
         raise ValueError('run tmv up inside herdr')
     if settings.team != 'lead' or not settings.agents:
         raise ValueError('tmv up needs a lead ville with [agents.*]; run tmv new')
+    if only is not None and only not in settings.agents:
+        raise ValueError(f'unknown configured agent: {only}')
     state = load_state(project)
     agents = herdr(project, 'agent', 'list')['agents']
     caller = next((a for a in agents if a['pane_id'] == os.environ.get('HERDR_PANE_ID')), None)
+    if only is not None:
+        caller = None  # Adding one agent must not adopt its caller as a new lead.
     lead = (caller.get('name') or settings.lead) if caller else settings.lead
     lead_pane = caller['pane_id'] if caller else None
+    if only is not None:
+        lead_pane = next((a['pane_id'] for a in agents if agent_name(a) == lead), None)
     lead_spec = state.get('lead_spec', settings.lead)
     if caller:
         if not caller.get('name'):
@@ -292,6 +298,8 @@ def up(project: Path, settings: OfficeSettings, *, open_office: bool = True) -> 
     rows = []
     previous_pane = None
     for name, spec in settings.agents.items():
+        if only is not None and name != only:
+            continue
         pane = None
         try:
             agents = herdr(project, 'agent', 'list')['agents']
