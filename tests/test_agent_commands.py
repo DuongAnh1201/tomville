@@ -11,7 +11,7 @@ import subprocess
 import pytest
 
 from tomville import cli
-from tomville.core import agents, team, ville
+from tomville.core import agents, messages, team, ville
 from tomville.core.settings import OfficeSettings, load_settings, read_toml
 
 FIXTURES = Path(__file__).parent / 'fixtures'
@@ -140,7 +140,10 @@ def test_status_from_recorded_herdr_and_start_notify(project: Path, monkeypatch:
     data['agents'] = [data['agents'][0]]
     data['agents'][0]['name'] = 'boss'
     starts: list[str] = []
-    notices: list[list[str]] = []
+    notices: list[tuple[str, str, str]] = []
+    record = data['agents'][0]
+    team.save_state(project, {'agents': {}, 'lead_pane': record['pane_id'],
+                              'lead_terminal': record['terminal_id'], 'lead_kind': 'claude'})
 
     def herdr(project: Path, *args: str, timeout: float = 30) -> dict[str, object]:
         return data
@@ -150,8 +153,9 @@ def test_status_from_recorded_herdr_and_start_notify(project: Path, monkeypatch:
         starts.append(only)
         return [{'agent': only, 'result': 'started'}]
 
-    def send(args: list[str], project: Path, **kwargs: object) -> str:
-        notices.append(args)
+    def send(project: Path, to: str, text: str, *, target: str, process_timeout: int) -> str:
+        assert process_timeout == 10
+        notices.append((to, target, text))
         return ''
 
     def approve(name: str) -> bool:
@@ -162,11 +166,11 @@ def test_status_from_recorded_herdr_and_start_notify(project: Path, monkeypatch:
     assert agents.list_agents(project, load_settings(project))[0]['status'] == 'working'
     monkeypatch.setenv('HERDR_ENV', '1')
     monkeypatch.setattr(team, 'up', up)
-    monkeypatch.setattr(agents, 'run_command', send)
+    monkeypatch.setattr(messages, 'send', send)
     assert agents.add(project, load_settings(project), agents.AddOptions('new', kind='codex'), default,
                       interactive=True, confirm_start=approve) == 0
     assert starts == ['new']
-    assert len(notices) == 1 and notices[0][:5] == ['tmv', '-C', str(project), 'send', 'boss']
+    assert len(notices) == 1 and notices[0][:2] == ('boss', record['pane_id'])
     assert 'New agent new (codex, worker)' in notices[0][-1]
 
 
@@ -274,3 +278,85 @@ def test_complete_flags_work_noninteractively_without_yes(project: Path, monkeyp
         cli.main(['agent', 'add', 'incomplete', '--kind', 'codex', '--no-start', '-C', str(project)])
     assert error.value.code == 2
     assert ville.ville_path(project).read_bytes() == before
+
+
+@pytest.mark.parametrize('mode', ['outside-herdr', 'caller-lead', 'worker'])
+def test_two_villes_with_same_names_never_share_status_or_notices(
+        project: Path, monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
+    other = project.parent / (project.name + '-other')
+    data = read_toml(ville.ville_path(project))
+    data['team']['lead'] = 'claude'
+    data['agents'] = {'claude': {'kind': 'claude', 'place': 'here'},
+                      'codex1': {'kind': 'codex', 'place': 'worktree'}}
+    ville.write_ville(project, data)
+    ville.write_ville(other, data)
+    fixture = json.loads((FIXTURES / 'herdr_named_agents.json').read_text())['result']['agents']
+
+    def city_live(root: Path, prefix: str) -> list[dict[str, object]]:
+        lead, worker = deepcopy(fixture[:2])
+        lead.update(name='claude', pane_id=f'{prefix}:lead', terminal_id=f'{prefix}:lead-terminal', cwd=str(root))
+        worker.update(name='codex1', pane_id=f'{prefix}:worker', terminal_id=f'{prefix}:worker-terminal', cwd=str(root), agent_status='idle')
+        team.save_state(root, {'lead_pane': lead['pane_id'], 'lead_terminal': lead['terminal_id'], 'lead_kind': 'claude',
+                               'agents': {'codex1': {'pane': worker['pane_id'], 'terminal': worker['terminal_id'], 'kind': 'codex'}}})
+        return [lead, worker]
+
+    a_live, b_live = city_live(project, 'a'), city_live(other, 'b')
+    live = a_live
+    sent: list[tuple[Path, str, str]] = []
+
+    def snapshot(root: Path, *args: str, timeout: float = 30) -> dict[str, object]:
+        return {'agents': live}
+
+    def send(root: Path, to: str, text: str, *, target: str, process_timeout: int) -> str:
+        sent.append((root, to, target))
+        return ''
+
+    monkeypatch.setattr(team, 'herdr', snapshot)
+    monkeypatch.setattr(messages, 'send', send)
+    if mode != 'outside-herdr':
+        monkeypatch.setenv('HERDR_ENV', '1')
+        monkeypatch.setenv('HERDR_PANE_ID', 'a:lead' if mode == 'caller-lead' else 'a:caller')
+    assert [row['status'] for row in agents.list_agents(project, load_settings(project))] == ['working', 'idle']
+    assert [row['status'] for row in agents.list_agents(other, load_settings(other))] == ['unknown', 'unknown']
+    output: list[str] = []
+    assert agents.add(other, load_settings(other), agents.AddOptions('w3', kind='codex', yes=True, no_start=True), default, say=output.append) == 0
+    assert sent == [] and 'lead: not notified (no running lead for this ville)' in output
+    assert agents.add(project, load_settings(project), agents.AddOptions('w3', kind='codex', yes=True, no_start=True), default) == 0
+    assert sent == ([(project, 'claude', 'a:lead')] if mode == 'worker' else [])
+    # After the globally named agents belong to B instead, A must not see or notify them.
+    live = b_live
+    assert all(row['status'] == 'unknown' for row in agents.list_agents(project, load_settings(project)))
+    assert [row['status'] for row in agents.list_agents(other, load_settings(other))][:2] == ['working', 'idle']
+    sent.clear()
+    assert agents.add(project, load_settings(project), agents.AddOptions('w4', kind='codex', yes=True, no_start=True), default) == 0
+    assert sent == []
+
+
+@pytest.mark.parametrize('mismatch', ['terminal', 'kind', 'name', 'missing', 'invalid'])
+def test_unverified_pane_identity_has_unknown_status_and_no_notice(
+        project: Path, monkeypatch: pytest.MonkeyPatch, mismatch: str) -> None:
+    lead = deepcopy(json.loads((FIXTURES / 'herdr_named_agents.json').read_text())['result']['agents'][0])
+    lead['name'] = 'boss'
+    team.save_state(project, {'agents': {}, 'lead_pane': lead['pane_id'], 'lead_terminal': lead['terminal_id'], 'lead_kind': 'claude'})
+    if mismatch == 'terminal':
+        lead['terminal_id'] = 'replacement-terminal'
+    elif mismatch == 'kind':
+        lead['agent'] = 'codex'
+    elif mismatch == 'name':
+        lead['name'] = 'other-agent'
+    elif mismatch == 'missing':
+        (project / team.STATE).unlink()
+    else:
+        (project / team.STATE).write_text('[]')
+
+    def snapshot(root: Path, *args: str, timeout: float = 30) -> dict[str, object]:
+        return {'agents': [lead]}
+
+    def forbidden(root: Path, to: str, text: str, **kwargs: object) -> str:
+        pytest.fail('must never send to an unverified lead')
+
+    monkeypatch.setattr(team, 'herdr', snapshot)
+    monkeypatch.setattr(messages, 'send', forbidden)
+    monkeypatch.setenv('HERDR_ENV', '1')
+    assert agents.list_agents(project, load_settings(project))[0]['status'] == 'unknown'
+    assert agents.add(project, load_settings(project), agents.AddOptions('new', kind='codex', yes=True, no_start=True), default) == 0

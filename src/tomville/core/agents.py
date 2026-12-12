@@ -8,9 +8,8 @@ from pathlib import Path
 import re
 from collections.abc import Callable
 
-from tomville.core import team, ville
+from tomville.core import messages, team, ville
 from tomville.core.colors import agent_color_map, normalize_agent_color
-from tomville.core.commands import run_command
 from tomville.core.settings import OfficeSettings, load_settings, read_toml, settings_from_data
 from tomville.core.sprites import available_pets
 
@@ -28,18 +27,42 @@ class AddOptions:
     no_start: bool = False
 
 
-def running(project: Path) -> list[dict[str, object]]:
-    """Best-effort status, including outside herdr; a missing server means unknown."""
+def running(project: Path, settings: OfficeSettings) -> dict[str, dict[str, object]]:
+    """Only agents in this ville's recorded panes; global names are not ownership."""
     try:
-        return team.herdr(project, 'agent', 'list', timeout=5)['agents']
+        state = team.load_state(project)
+        if not isinstance(state, dict) or not isinstance(state.get('agents', {}), dict):
+            return {}
+        live = team.herdr(project, 'agent', 'list', timeout=5)['agents']
+        owned: dict[str, dict[str, object]] = {}
+        records = state.get('agents', {})
+        for name in settings.agents:
+            record = records.get(name, {})
+            if name == settings.lead and state.get('lead_pane'):
+                record = dict(pane=state['lead_pane'], terminal=state.get('lead_terminal'), kind=state.get('lead_kind'))
+            if not isinstance(record, dict) or not record.get('pane'):
+                continue
+            for agent in live:
+                if not isinstance(agent, dict) or agent.get('pane_id') != record['pane']:
+                    continue
+                if record.get('terminal') and agent.get('terminal_id') != record['terminal']:
+                    continue
+                if agent.get('name') and agent['name'] != name:
+                    continue
+                kind = agent.get('agent') or (agent.get('agent_session') or {}).get('agent')
+                if record.get('kind') and kind != record['kind']:
+                    continue
+                owned[name] = agent
+                break
+        return owned
     except team.ERRORS:
-        return []
+        return {}  # Missing, unreadable or stale ownership never falls back to names.
 
 
 def list_agents(project: Path, settings: OfficeSettings) -> list[dict[str, str]]:
     if not ville.has_ville(project):
         raise ValueError('no ville in this project; run tmv new first')
-    statuses = {team.agent_name(agent): str(agent.get('agent_status') or 'unknown') for agent in running(project)}
+    statuses = {name: str(agent.get('agent_status') or 'unknown') for name, agent in running(project, settings).items()}
     return [dict(name=name, kind=spec.kind, model=spec.model or 'CLI default',
                  role='lead' if name == settings.lead else spec.role or 'worker',
                  place=spec.place, status=statuses.get(name, 'unknown')) for name, spec in settings.agents.items()]
@@ -110,14 +133,17 @@ def add(project: Path, settings: OfficeSettings, options: AddOptions, ask: ville
             for row in rows:
                 say(f"start: {row['agent']} · {row['result']}")
                 failed += str(row['result']).startswith('FAILED')
-    if updated.lead and any(team.agent_name(agent) == updated.lead for agent in running(project)):
+    lead = running(project, updated).get(updated.lead) if os.environ.get('HERDR_ENV') == '1' else None
+    if lead is None:
+        say('lead: not notified (no running lead for this ville)')
+    elif lead['pane_id'] == os.environ.get('HERDR_PANE_ID'):
+        say("lead: not notified (caller is this ville's lead)")
+    else:
         text = f'New agent {name} ({kind}, {role}) joined the team; see the Team table in AGENTS.md.'
         try:
-            run_command(['tmv', '-C', str(project), 'send', updated.lead, text], project, timeout=10)
+            messages.send(project, updated.lead, text, target=lead['pane_id'], process_timeout=10)
             say(f'lead: notified {updated.lead}')
         except team.ERRORS as exc:
             say(f'lead: FAILED to notify {updated.lead}: {exc}')
             failed += 1
-    else:
-        say('lead: not running or unreachable; Team table is ready for the next session')
     return int(bool(failed))
