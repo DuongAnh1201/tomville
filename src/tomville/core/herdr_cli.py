@@ -8,7 +8,13 @@ TESTED_RANGE = '–'.join('.'.join(map(str, v)) for v in TESTED_VERSIONS)
 # command: (number of leading positional arguments, option: takes a value).
 # Agent CLI arguments after `--` are deliberately outside herdr's contract.
 CALLS = {
+    (): (0, {}),  # the client: attach to the running server (#243)
     ('--version',): (0, {}),
+    ('status', 'server'): (0, {'--json': False}),
+    ('server',): (0, {}),  # a headless server (#243)
+    ('workspace', 'list'): (0, {}),
+    ('workspace', 'create'): (0, {'--cwd': True, '--label': True, '--no-focus': False}),
+    ('workspace', 'focus'): (1, {}),
     ('agent', 'list'): (0, {}),
     ('agent', 'rename'): (2, {}),
     ('agent', 'prompt'): (2, {'--wait': False, '--timeout': True}),
@@ -23,7 +29,7 @@ CALLS = {
     ('pane', 'close'): (1, {}),
     ('pane', 'split'): (1, {'--direction': True, '--cwd': True, '--no-focus': False}),
     ('tab', 'list'): (0, {}),
-    ('tab', 'create'): (0, {'--cwd': True, '--label': True, '--no-focus': False}),
+    ('tab', 'create'): (0, {'--workspace': True, '--cwd': True, '--label': True, '--no-focus': False}),
     ('tab', 'close'): (1, {}),
     ('worktree', 'create'): (0, {'--branch': True, '--path': True, '--cwd': True, '--label': True, '--no-focus': False}),
     ('worktree', 'open'): (0, {'--path': True, '--cwd': True, '--label': True, '--no-focus': False}),

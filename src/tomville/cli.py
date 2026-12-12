@@ -630,28 +630,57 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
     return int(any(row['result'].startswith('FAILED') for row in rows))
 
 
-def offer_team_start(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> bool:
-    """Offer the normal startup path before opening an interactive empty/partial office."""
-    if (settings.demo or settings.team != 'lead' or not settings.agents or settings.autostart == 'no'
-            or not (sys.stdin.isatty() and sys.stdout.isatty()) or os.environ.get('HERDR_ENV') != '1'):
-        return False
+def offer_team_start(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> str:
+    """Offer the normal startup path before opening an interactive empty/partial office.
+
+    Inside herdr: start the missing agents with `tmv up`. In a normal terminal: start herdr
+    and the team there, then attach (#243). Returns '' (nothing started), 'started' or 'attached'.
+    """
+    if settings.demo or settings.team != 'lead' or not settings.agents:
+        return ''
     from tomville.core import team, ville
 
     if not ville.has_ville(project):
-        return False
+        return ''
+    if os.environ.get('HERDR_ENV') != '1':
+        return offer_herdr_start(project, settings)
+    if settings.autostart == 'no' or not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return ''
     try:
         running = {team.agent_name(agent) for agent in team.herdr(project, 'agent', 'list', timeout=5)['agents']}
     except team.ERRORS:
-        return False  # The office reader presents its usual offline state.
+        return ''  # The office reader presents its usual offline state.
     missing = [name for name in settings.agents if name not in running]
     if not missing:
-        return False
+        return ''
     question = (f"The team isn't running ({', '.join(missing)}). Start it now with tmv up?"
                 if len(missing) == len(settings.agents) else f"Start the missing ones ({', '.join(missing)})?")
     if settings.autostart == 'yes' or input(question + ' [Y/n] ').strip().lower() in ('', 'y', 'yes'):
         team_command(args, project, settings, 'up', open_office=False)
-        return True
-    return False
+        return 'started'
+    return ''
+
+
+def offer_herdr_start(project: Path, settings: OfficeSettings) -> str:
+    """Plain `tmv` in a normal terminal: bring herdr and the team back, then attach (#243)."""
+    from tomville.core import launch
+
+    current = launch.plan(project, settings)
+    if current.team:
+        return ''  # the team runs: today's office in this terminal
+    terminal = sys.stdin.isatty() and sys.stdout.isatty()
+    if not terminal or settings.autostart == 'no':
+        print(f'tomville: the team isn\'t running; {launch.HINT}', file=sys.stderr)
+        return ''
+    line = launch.last_down(project)
+    if line:
+        print(line)
+    if settings.autostart != 'yes' and input(current.question + ' [Y/n] ').strip().lower() not in ('', 'y', 'yes'):
+        return ''
+    launch.open_team(project, settings, current, settings.name or project.name)
+    print('herdr: attaching…', flush=True)
+    launch.attach()
+    return 'attached'
 
 
 def offer_new(args, project, settings):
@@ -794,7 +823,10 @@ def main(argv: list[str] | None = None) -> int:
                 and offer_new(args, project, settings)):
             settings = load_settings(project, config=args.config)
             created_ville = True
-        if args.command is None and not created_ville and offer_team_start(args, project, settings):
+        started = offer_team_start(args, project, settings) if args.command is None and not created_ville else ''
+        if started == 'attached':
+            return 0  # herdr replaced this process; only a stubbed exec gets here
+        if started:
             settings = load_settings(project, config=args.config, **{key: getattr(args, keys.get(key, key), None) for key in ('source', 'check_seconds', 'poll_seconds', 'pets', 'fps', 'style', 'theme', 'layout', 'ui', 'team', 'lead', 'demo', 'still')})
         from tomville.tui.switch import run_office
         previous_no_color = os.environ.get('NO_COLOR')
