@@ -448,3 +448,16 @@ def test_ephemeral_lead_override_cannot_authorize_worker(h: Harness, monkeypatch
     with pytest.raises(SystemExit) as error:
         cli.main(args)
     assert error.value.code == 2 and preserved(h.project) == before
+
+
+def test_unpublished_detached_history_is_not_discarded(h: Harness) -> None:
+    path = team.worktree_path(h.project, 'w2')
+    git(path, 'switch', '--detach')
+    (path / 'detached.txt').write_text('only in this worktree reflog')
+    git(path, 'add', 'detached.txt')
+    git(path, 'commit', '-m', 'detached unpublished work')
+    git(path, 'switch', 'w2')
+    before = preserved(h.project)
+    with pytest.raises(ValueError, match='unpublished'):
+        removal.remove(h.project, load_settings(h.project), 'w2', yes=True)
+    assert preserved(h.project) == before and path.exists()
