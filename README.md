@@ -638,7 +638,21 @@ tmv down --agents  # confirms, then stops all configured agents and the office
 
 After `tmv down --agents` or a herdr restart, plain `tmv` offers to start the team again before opening the office. If only some configured agents are absent, it lists those missing names. Accepting uses the normal `tmv up` startup and table, reuses running agents, and opens this office without a second office tab. Declining opens the office; Needs Attention shows `Team not running: run tmv up` while none of the configured agents is running.
 
-`[team] autostart = "ask"` is the default. Choose `"yes"` to start missing agents without a question or `"no"` to disable the offer (`tmv config set team.autostart no`; standard config-file precedence applies). Automatic startup is limited to interactive terminals inside herdr with a configured lead team and a reachable herdr server. Demo mode, redirected stdin/stdout, villes without agents and pipeline teams skip it. The existing offline display handles an unreachable server.
+`[team] autostart = "ask"` is the default. Choose `"yes"` to start missing agents without a question or `"no"` to disable the offer (`tmv config set team.autostart no`; standard config-file precedence applies). Automatic startup needs an interactive terminal and a configured lead team. Demo mode, redirected stdin/stdout, villes without agents and pipeline teams skip it.
+
+**Back from a normal terminal.** `tmv down` can close the team and herdr, leaving you in a normal terminal (#242). Run plain `tmv` in the project there to get everyone back:
+
+1. It prints the last shutdown line when there is one, for example "Last shutdown: 2026-12-12 18:04, 4 agents stopped, herdr closed".
+2. It asks `herdr isn't running. Start herdr and the team? [Y/n]`, or `Open the team in herdr?` when herdr runs but this ville's team doesn't. `[team] autostart = "yes"` skips the question. `"no"` opens the offline office with a one-line hint instead.
+3. On yes:
+   - it starts a headless herdr server if needed;
+   - it opens this ville's workspace: the one it recorded, else one with a pane in the project folder, else a new workspace with the project folder and the ville's name (never found by agent names, which are global across projects);
+   - it runs `tmv up` in a shell pane there, so the lead, workers, secretary, office and Telegram start as they always do;
+   - it hands your terminal to herdr, on that workspace.
+
+Nothing in `ville.toml`, `AGENTS.md` or your notes changes; only the runtime record in `.tomville/team.json` remembers the workspace. Without a terminal (scripts, pipes), `tmv` starts nothing and prints how to start the team.
+
+Agents start fresh each time. Their work stays in files, branches and issues, but their conversations don't carry over: the start-up prompt points each one back to `AGENTS.md` and the board.
 
 Add someone later with `tmv agent add [NAME]`. It asks for kind, model, place (`worktree` or `pane`), role (`worker` or `secretary`), the secretary's email when relevant, pet and colour. It keeps existing settings, creates the GitHub agent label, installs hooks when the kind is new, and refreshes a `### Team` table inside the generated `AGENTS.md` block. Your hand-written rules stay intact. `tmv setup` also refreshes the table after a hand edit of the ville.
 

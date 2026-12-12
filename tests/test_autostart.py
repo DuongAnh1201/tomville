@@ -114,11 +114,16 @@ def test_offer_guards_and_modes(project: Path, monkeypatch: pytest.MonkeyPatch, 
         starts.append(command)
         return 0
 
+    def outside(root: Path, settings: OfficeSettings) -> str:
+        starts.append('herdr')  # #243: a normal terminal brings herdr and the team back (tests/test_launch.py)
+        return ''
+
     monkeypatch.setattr('builtins.input', no_question)
     monkeypatch.setattr(team, 'herdr', herdr)
     monkeypatch.setattr(cli, 'team_command', start)
+    monkeypatch.setattr(cli, 'offer_herdr_start', outside)
     cli.offer_team_start(argparse.Namespace(), project, settings)
-    assert starts == (['up'] if mode == 'yes' else [])
+    assert starts == (['up'] if mode == 'yes' else ['herdr'] if mode == 'outside-herdr' else [])
     assert queries == (['list'] if mode in ('unreachable', 'yes') else [])
 
 
