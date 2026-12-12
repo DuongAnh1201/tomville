@@ -47,6 +47,22 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-V', '--version', action='version', version=f'tomville {__version__}')
     common_options(parser)
     commands = parser.add_subparsers(dest='command')
+    agent = commands.add_parser('agent', help='add or list configured team agents')
+    common_options(agent)
+    agent_commands = agent.add_subparsers(dest='agent_command', required=True)
+    agent_list = agent_commands.add_parser('list', help='list configured agents and their status')
+    common_options(agent_list)
+    agent_add = agent_commands.add_parser('add', help='add an agent to a lead team', conflict_handler='resolve')
+    common_options(agent_add)
+    agent_add.add_argument('name', nargs='?')
+    agent_add.add_argument('--kind')
+    agent_add.add_argument('--model')
+    agent_add.add_argument('--place', choices=('worktree', 'pane'))
+    agent_add.add_argument('--role', choices=('worker', 'secretary'))
+    agent_add.add_argument('--pet', dest='agent_pet')
+    agent_add.add_argument('--color')
+    agent_add.add_argument('--yes', action='store_true', help='use defaults for unanswered questions')
+    agent_add.add_argument('--no-start', action='store_true', help='save the agent without offering startup')
     status = commands.add_parser('status', help='print the team and board')
     common_options(status)
     status.add_argument('--watch', nargs='?', const=1, type=float, metavar='SEC')
@@ -545,6 +561,29 @@ def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
 
 
+def agent_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
+    from tomville.core import agents
+
+    if args.agent_command == 'list':
+        rows = agents.list_agents(project, settings)
+        columns = ('name', 'kind', 'model', 'role', 'place', 'status')
+        text = ' · '.join(columns) + '\n' + '\n'.join(' · '.join(row[key] for key in columns) for row in rows)
+        output(rows, args, text.rstrip())
+        return 0
+    check_project('setup', project, False)
+    interactive = sys.stdin.isatty() and sys.stdout.isatty()
+    if not args.yes and not interactive:
+        raise ValueError('agent add requires a terminal or --yes for defaults')
+    options = agents.AddOptions(args.name, args.kind, args.model, args.place, args.role,
+                                args.agent_pet, args.color, args.yes, args.no_start)
+
+    def confirm_start(name: str) -> bool:
+        return input(f'Start {name} now? [Y/n] ').strip().lower() in ('', 'y', 'yes')
+
+    return agents.add(project, settings, options, prompt, interactive=interactive,
+                      confirm_start=confirm_start, config=args.config)
+
+
 def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettings, command: str,
                  *, open_office: bool = True) -> int:
     from tomville.core import team, ville
@@ -673,6 +712,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.verbose:
             print(f'Project: {project} · Settings: {config_path(args.config)}', file=sys.stderr)
         check_project(args.command, project, settings.demo)
+        if args.command == 'agent':
+            return agent_command(args, project, settings)
         if args.command == 'watch':
             from tomville.core import watch
             from tomville.core.messages import repo_root

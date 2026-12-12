@@ -334,6 +334,14 @@ def rules_text(settings: OfficeSettings) -> str:
             '- Messages starting with `📱 Tom (Telegram):` come from Tom\'s phone. The lead answers with `tmv reply "text"`; keep replies short.',
             '- Agents not in `[telegram] from` never use `tmv reply`.',
         ]
+    if settings.agents:
+        lines += ['', '### Team', '', '| Name | Kind | Model | Role | Where |', '| --- | --- | --- | --- | --- |']
+        for name, spec in settings.agents.items():
+            role = 'lead' if name == settings.lead else spec.role or 'worker'
+            where = f'.tomville/worktrees/{name}' if role != 'lead' and spec.place in ('pane', 'worktree') else "lead's folder"
+            cells = [name, spec.kind, spec.model or 'CLI default', role, where]
+            cells = [cell.replace('\\', '\\\\').replace('|', '\\|').replace('\n', ' ') for cell in cells]
+            lines.append('| ' + ' | '.join(cells) + ' |')
     for spec in (getattr(settings, 'agents', None) or {}).values():
         if spec.role == 'secretary':
             lines += secretary_rules(settings, spec)
