@@ -91,6 +91,12 @@ def test_both_uis_draw_the_demo_at_every_size(tmp_path: Path, size: tuple[int, i
             drawn = office.render().plain
             assert 'codex1' in drawn or 'C1' in drawn
             assert all(len(line) <= office.size.width for line in drawn.splitlines())
+            for _ in range(100):  # #227: the pets settle at their seats; blocked codex1 blinks and jumps there
+                office.world.tick(0.1)
+            for phase in (0.0, 0.3, 0.6, 0.9):
+                office.world.time = phase
+                drawn = office.render().plain
+                assert 'codex1' in drawn or 'C1' in drawn, (phase, drawn)
 
     asyncio.run(run())
 
