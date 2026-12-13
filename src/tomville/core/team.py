@@ -1,7 +1,8 @@
 """Sequential, restartable team startup and diagnostics. No UI dependencies."""
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from datetime import datetime
 import json
 import os
 import platform
@@ -19,6 +20,8 @@ from tomville.core.herdr_cli import argv, usage_hint
 from tomville.core.settings import DEFAULT_START_TIMEOUT, AgentSpec, OfficeSettings
 
 STATE = Path('.tomville/team.json')
+LAST_DOWN = Path('.tomville/last-down.json')  # read by plain `tmv` outside herdr (#243)
+BUSY = ('working', 'blocked')
 ERRORS = (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError)
 
 
@@ -30,6 +33,41 @@ def herdr(project, *args, timeout=30):
     if data.get('error'):
         raise OSError('herdr ' + ' '.join(args[:2]) + ': ' + json.dumps(data['error']))
     return data['result']
+
+
+# What herdr itself says when no server runs (its error code and messages). "not running or
+# cannot be reached" is deliberately absent: that could be a broken socket with agents still alive.
+NOT_RUNNING = re.compile(r'server_not_running|no herdr server is running|status:\s*not running', re.I)
+
+
+def server_stopped(project: Path) -> bool:
+    """`herdr status server` clearly says no server is running, so no agent can run or be busy.
+
+    False for every other answer or error (herdr missing, a timeout, a broken socket): callers
+    keep refusing then, as they never guess that nobody is busy (#242).
+    """
+    try:
+        raw = run_command(argv('status', 'server', '--json'), project, timeout=5)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        return bool(NOT_RUNNING.search(str(exc)))
+    except subprocess.SubprocessError:
+        return False
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return bool(NOT_RUNNING.search(raw))
+    if not isinstance(data, dict):
+        return False
+    error = data.get('error')
+    if isinstance(error, dict):
+        return error.get('code') == 'server_not_running'
+    result = data.get('result', data)
+    if not isinstance(result, dict):
+        return False
+    status = result.get('status')
+    return result.get('running') is False or (isinstance(status, str) and status.replace('_', ' ').lower() == 'not running')
 
 
 def load_state(project):
@@ -418,49 +456,220 @@ def open_app_tab(project, settings, state, label, command):
         return dict(agent=label, place='tab', pane=None, result='FAILED', detail=str(exc))
 
 
-def down(project, name=None, *, settings=None, agents=False, confirm=None):
-    """Default to office-only. Full shutdown requires explicit confirmation."""
+class Refused(ValueError):
+    """tmv down stopped nothing; `rows` is the preview that explains why."""
+
+    def __init__(self, message: str, rows: list[dict[str, object]] | None = None) -> None:
+        super().__init__(message)
+        self.rows = rows or []
+
+
+def status_text(status: str) -> str:
+    return status + (' (busy)' if status == 'working' else ' (waiting for an answer)' if status == 'blocked' else '')
+
+
+def owned_agents(settings: OfficeSettings, state: Mapping[str, object],
+                 live: list[dict[str, object]]) -> dict[str, dict[str, object]]:
+    """This ville's running agents by configured name: a recorded pane, terminal and kind.
+
+    herdr names are global across projects, so a name alone never makes an agent this ville's (#234, #242).
+    """
+    records = state.get('agents', {})
+    if not isinstance(records, dict):
+        return {}
+    lead_spec = state.get('lead_spec', settings.lead)
+    owned: dict[str, dict[str, object]] = {}
+    for name in settings.agents:
+        record = records.get(name, {})
+        names = {name}
+        if name in (settings.lead, lead_spec) and state.get('lead_pane'):
+            record = dict(pane=state['lead_pane'], terminal=state.get('lead_terminal'), kind=state.get('lead_kind'))
+            names.add(settings.lead)
+        if not isinstance(record, dict) or not record.get('pane'):
+            continue
+        for agent in live:
+            if not isinstance(agent, dict) or agent.get('pane_id') != record['pane']:
+                continue
+            if record.get('terminal') and agent.get('terminal_id') != record['terminal']:
+                continue
+            if agent.get('name') and agent['name'] not in names:
+                continue
+            kind = agent.get('agent') or (agent.get('agent_session') or {}).get('agent')
+            if record.get('kind') and kind != record['kind']:
+                continue
+            owned[name] = agent
+            break
+    return owned
+
+
+def at_prompt(project: Path, pane: str) -> bool:
+    """A shell waiting at its prompt: closing it loses nothing."""
+    try:
+        info = herdr(project, 'pane', 'process-info', '--pane', pane, timeout=5)['process_info']
+        foreground = info.get('foreground_processes', [])
+        return bool(foreground) and all(p.get('pid') == info.get('shell_pid') for p in foreground)
+    except ERRORS:
+        return False
+
+
+def inside(project: Path, cwd: object) -> bool:
+    return isinstance(cwd, str) and bool(cwd) and Path(cwd).is_relative_to(project)
+
+
+def herdr_others(project: Path, panes: list[dict[str, object]], live: list[dict[str, object]], *,
+                 ours: set[str], shells: set[str], caller: str | None) -> list[str]:
+    """What keeps herdr open, by workspace: every pane that isn't this ville's.
+
+    This ville's: the caller, the panes being stopped (`ours`), and shells at their prompt that
+    are in the project (worktrees included) or that held one of its agents (`shells`).
+    """
+    try:
+        listed = herdr(project, 'workspace', 'list', timeout=5).get('workspaces', [])
+        labels = {w['workspace_id']: w.get('label') or w['workspace_id'] for w in listed if isinstance(w, dict)}
+    except ERRORS:
+        labels = {}
+    agents = {a.get('pane_id'): a for a in live if isinstance(a, dict)}
+    found: dict[str, list[str]] = {}
+    for pane in panes:
+        pane_id = pane.get('pane_id')
+        if pane_id == caller or pane_id in ours:
+            continue
+        agent = agents.get(pane_id)
+        held = agent or pane.get('agent') or pane.get('agent_session')
+        if not held and (pane_id in shells or inside(project, pane.get('cwd'))) and at_prompt(project, str(pane_id)):
+            continue
+        if held:
+            what = (agent_name(agent) if agent else None) or str(pane.get('agent') or 'an') + ' agent'
+        else:
+            what = f"pane in {pane.get('cwd') or pane_id}"
+        workspace = str(pane.get('workspace_id') or '?')
+        found.setdefault(labels.get(workspace, workspace), []).append(str(what))
+    return [f"{label} ({', '.join(items)})" for label, items in found.items()]
+
+
+def write_last_down(project: Path, record: dict[str, object]) -> None:
+    """The summary the next plain `tmv` prints (#243): the pane running tmv down closes with herdr."""
+    path = project / LAST_DOWN
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix('.tmp')
+    temp.write_text(json.dumps(record, indent=2) + '\n')
+    temp.replace(path)
+
+
+def stop_herdr(project: Path) -> None:
+    """The last step of a full `tmv down`: everything left in herdr is this ville's."""
+    try:
+        run_command(argv('server', 'stop'), project, timeout=30)
+    except ERRORS:
+        try:
+            record = json.loads((project / LAST_DOWN).read_text())
+            write_last_down(project, dict(record, herdr='kept'))
+        except ERRORS:
+            pass
+        raise
+
+
+def full_targets(settings: OfficeSettings, state: dict[str, object], live: list[dict[str, object]],
+                 caller: str | None) -> tuple[list[tuple[str, str | None, dict[str, object], bool]], list[dict[str, object]]]:
+    """Workers, then the secretary, then the lead; only agents in this ville's recorded panes stop."""
+    lead_spec = state.get('lead_spec', settings.lead)
+    mine = owned_agents(settings, state, live)
+    specs = sorted(settings.agents.values(), key=lambda spec: 2 if spec.name == lead_spec else 1 if spec.role == 'secretary' else 0)
+    targets: list[tuple[str, str | None, dict[str, object], bool]] = []
+    preview: list[dict[str, object]] = []
+    for spec in specs:
+        target = settings.lead if spec.name == lead_spec else spec.name
+        record = state['agents'].get(spec.name) or {}
+        agent = mine.get(spec.name)
+        if agent:
+            created = record.get('pane') == agent['pane_id']
+            if not created:  # the adopted lead: its pane was there before tmv up and stays
+                kind = agent.get('agent') or (agent.get('agent_session') or {}).get('agent')
+                record = {'pane': agent['pane_id'], 'terminal': agent.get('terminal_id'), 'place': spec.place, 'kind': kind}
+            status = str(agent.get('agent_status') or 'unknown')
+            result = 'kept: lead/caller' if agent['pane_id'] == caller else status_text(status)
+            targets.append((target, spec.name, record, created))
+        else:
+            namesake = any(agent_name(a) == target for a in live)
+            result = "not this ville's; kept" if namesake else 'not running'
+            targets.append((target, spec.name, record, True))
+        preview.append(dict(agent=target, pane=record.get('pane'), result=result))
+    for label in ('office', 'telegram'):
+        if state.get(label):
+            targets.append((label, None, state[label], True))
+            preview.append(dict(agent=label, pane=state[label].get('pane'), result='open'))
+    return targets, preview
+
+
+def busy_agents(settings: OfficeSettings, state: dict[str, object], live: list[dict[str, object]],
+                caller: str | None, only: str | None = None) -> list[str]:
+    lead_spec = state.get('lead_spec', settings.lead)
+    return [settings.lead if name == lead_spec else name for name, agent in owned_agents(settings, state, live).items()
+            if (only is None or name == only) and agent.get('pane_id') != caller and agent.get('agent_status') in BUSY]
+
+
+def refusal(names: list[str]) -> str:
+    one = len(names) == 1
+    return (f"{', '.join(names)} {'is' if one else 'are'} working or waiting for an answer; nothing was stopped"
+            f" (use --force to stop {'it' if one else 'them'} anyway)")
+
+
+def down(project: Path, name: str | None = None, *, settings: OfficeSettings | None = None, agents: bool = False,
+         confirm: Callable[[list[dict[str, object]]], bool] | None = None, force: bool = False) -> list[dict[str, object]]:
+    """Office only by default here; the CLI's default is the full shutdown (agents=True, #242).
+
+    Full: this ville's agents (recorded panes only), the office and Telegram tabs, then herdr itself
+    when nothing else runs in it. Busy agents refuse the whole shutdown unless `force`.
+    """
     if os.environ.get('HERDR_ENV') != '1':
         raise ValueError('run tmv down inside herdr')
     state = load_state(project)
     panes = herdr(project, 'pane', 'list')['panes']
     live_agents = herdr(project, 'agent', 'list')['agents'] if agents or name else []
     caller = os.environ.get('HERDR_PANE_ID')
-    targets = []
+    targets: list[tuple[str, str | None, dict[str, object], bool]] = []
+    preview: list[dict[str, object]] = []
     if agents:
         if settings is None or settings.team != 'lead':
-            raise ValueError('tmv down --agents requires lead-team settings')
-        specs = list(settings.agents.values())
-        specs.sort(key=lambda spec: 2 if spec.name == state.get('lead_spec', settings.lead) else 1 if spec.role == 'secretary' else 0)
-        for spec in specs:
-            target = settings.lead if spec.name == state.get('lead_spec', settings.lead) else spec.name
-            owned = state['agents'].get(spec.name)
-            if owned and not any(p['pane_id'] == owned['pane'] for p in panes):
-                owned = None
-            live = next((a for a in live_agents if agent_name(a) == target), None)
-            record = owned or ({'pane': live['pane_id'], 'terminal': live.get('terminal_id'), 'place': spec.place, 'kind': spec.kind} if live else {})
-            targets.append((target, spec.name, record, bool(owned)))
-    elif name:
-        record = state['agents'].get(name)
-        targets.append((name, name, record or {}, bool(record)))
-    if not name and state.get('office'):
-        targets.append(('office', None, state['office'], True))
-    if agents and state.get('telegram'):
-        targets.append(('telegram', None, state['telegram'], True))
-    if agents:
-        preview = []
-        for target, key, record, owned in targets:
-            live = next((a for a in live_agents if a['pane_id'] == record.get('pane')), None)
-            status = live.get('agent_status', 'unknown') if live else 'not running'
-            flag = ' (busy)' if status == 'working' else ' (waiting for an answer)' if status == 'blocked' else ''
-            result = 'kept: lead/caller' if caller and record.get('pane') == caller else status + flag
-            preview.append(dict(agent=target, pane=record.get('pane'), result=result))
+            raise ValueError('tmv down needs lead-team settings')
+        targets, preview = full_targets(settings, state, live_agents, caller)
+        ours = {str(r['pane']) for _, _, r, _ in targets if r.get('pane')}
+        others = herdr_others(project, panes, live_agents, ours=ours, shells=set(), caller=caller)
+        preview.append(dict(agent='herdr', pane=None, result='stays open: ' + '; '.join(others) if others else 'closes'))
+        busy = busy_agents(settings, state, live_agents, caller)
+        if busy and not force:
+            raise Refused(refusal(busy), preview)
         if confirm is None or not confirm(preview):
             return [dict(row, result='kept: lead/caller' if row['result'] == 'kept: lead/caller' else 'cancelled') for row in preview]
-    # Confirmation may take time: verify identities again before sending input.
-    if agents:
+    elif name:
+        key = state.get('lead_spec', settings.lead) if settings and name == settings.lead else name
+        record = state['agents'].get(key)
+        if not record:
+            if any(agent_name(a) == name for a in live_agents):
+                raise Refused(f"{name} wasn't started by Tomville; stop it in its pane")
+            return [dict(agent=name, place=None, pane=None, result='not running')]
+        agent = next((a for a in live_agents if a.get('pane_id') == record.get('pane')), None)
+        status = str(agent.get('agent_status') or 'unknown') if agent else 'not running'
+        preview = [dict(agent=name, pane=record.get('pane'), result=status_text(status))]
+        if status in BUSY and not force:
+            raise Refused(refusal([name]), preview)
+        if confirm is not None and not confirm(preview):
+            return [dict(row, result='cancelled') for row in preview]
+        targets.append((name, key, record, True))
+    elif state.get('office'):
+        targets.append(('office', None, state['office'], True))
+    # Confirmation may take time: verify identities and statuses again before sending input.
+    if agents or name:
         panes = herdr(project, 'pane', 'list')['panes']
         live_agents = herdr(project, 'agent', 'list')['agents']
+        if not force:
+            if agents and settings is not None:
+                busy = busy_agents(settings, state, live_agents, caller)
+            else:
+                pane = targets[0][2].get('pane')
+                busy = [name] if any(a.get('pane_id') == pane and a.get('agent_status') in BUSY for a in live_agents) else []
+            if busy:
+                raise Refused(refusal(busy) + '; it started while you were answering')
     rows = []
     for target, key, record, owned in targets:
         pane = record.get('pane')
@@ -498,6 +707,8 @@ def down(project, name=None, *, settings=None, agents=False, confirm=None):
                     if owned:
                         herdr(project, 'pane', 'close', pane)
                 result = 'stopped' if owned else 'stopped (pane kept)'
+            elif agents and key and any(agent_name(a) == target for a in live_agents):
+                result = "not this ville's; kept"
             else:
                 result = 'not running'
             if key is None:
@@ -510,4 +721,28 @@ def down(project, name=None, *, settings=None, agents=False, confirm=None):
             rows.append(dict(row, result=f'FAILED: {exc}'))
     if agents:
         leads.unregister(project)
+        rows.append(finish_full(project, rows, live_agents, caller))
     return rows
+
+
+def finish_full(project: Path, rows: list[dict[str, object]], live: list[dict[str, object]],
+                caller: str | None) -> dict[str, object]:
+    """Decide on herdr after the team stopped, and keep the summary before herdr closes."""
+    try:
+        panes = herdr(project, 'pane', 'list')['panes']
+        live = herdr(project, 'agent', 'list')['agents']
+        shells = {str(r['pane']) for r in rows if r.get('pane') and r['result'] == 'stopped (pane kept)'}
+        others = herdr_others(project, panes, live, ours=set(), shells=shells, caller=caller)
+    except ERRORS as exc:
+        others = [f'herdr did not answer: {exc}']
+    stopped = [str(r['agent']) for r in rows if r['agent'] not in ('office', 'telegram') and str(r['result']).startswith('stopped')]
+    kept = [f"{r['agent']}: {r['result']}" for r in rows if not str(r['result']).startswith(('stopped', 'not running'))]
+    record: dict[str, object] = {'time': datetime.now().astimezone().isoformat(timespec='seconds'), 'stopped': stopped,
+                                 'herdr': 'kept' if others else 'closed'}
+    if kept:
+        record['kept'] = kept
+    if others:
+        record['reason'] = 'other workspaces/panes are running: ' + '; '.join(others)
+    write_last_down(project, record)
+    result = 'kept: other workspaces/panes are running: ' + '; '.join(others) if others else 'closing'
+    return dict(agent='herdr', place='server', pane=None, result=result)

@@ -34,27 +34,7 @@ def running(project: Path, settings: OfficeSettings) -> dict[str, dict[str, obje
         if not isinstance(state, dict) or not isinstance(state.get('agents', {}), dict):
             return {}
         live = team.herdr(project, 'agent', 'list', timeout=5)['agents']
-        owned: dict[str, dict[str, object]] = {}
-        records = state.get('agents', {})
-        for name in settings.agents:
-            record = records.get(name, {})
-            if name == settings.lead and state.get('lead_pane'):
-                record = dict(pane=state['lead_pane'], terminal=state.get('lead_terminal'), kind=state.get('lead_kind'))
-            if not isinstance(record, dict) or not record.get('pane'):
-                continue
-            for agent in live:
-                if not isinstance(agent, dict) or agent.get('pane_id') != record['pane']:
-                    continue
-                if record.get('terminal') and agent.get('terminal_id') != record['terminal']:
-                    continue
-                if agent.get('name') and agent['name'] != name:
-                    continue
-                kind = agent.get('agent') or (agent.get('agent_session') or {}).get('agent')
-                if record.get('kind') and kind != record['kind']:
-                    continue
-                owned[name] = agent
-                break
-        return owned
+        return team.owned_agents(settings, state, live)
     except team.ERRORS:
         return {}  # Missing, unreadable or stale ownership never falls back to names.
 

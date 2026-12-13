@@ -12,6 +12,7 @@ CALLS = {
     ('--version',): (0, {}),
     ('status', 'server'): (0, {'--json': False}),
     ('server',): (0, {}),  # a headless server (#243)
+    ('server', 'stop'): (0, {}),  # the last step of tmv down (#242)
     ('workspace', 'list'): (0, {}),
     ('workspace', 'create'): (0, {'--cwd': True, '--label': True, '--no-focus': False}),
     ('workspace', 'focus'): (1, {}),

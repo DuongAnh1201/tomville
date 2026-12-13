@@ -28,6 +28,7 @@ class Plan:
     tip: str | None
     repo: str
     jobs: list[str]
+    herdr_stopped: bool = False  # herdr's server clearly isn't running: nothing to stop
 
 
 def configuration(project: Path, config: Path | None = None) -> OfficeSettings:
@@ -58,6 +59,19 @@ def gh(project: Path, repo: str, *args: str) -> object:
     return json.loads(run_command(['gh', *args, '--repo', repo], project, timeout=10))
 
 
+def herdr_snapshot(project: Path) -> tuple[list[dict[str, object]], list[dict[str, object]], bool]:
+    """herdr's agent and pane lists, and whether its server is down. When `herdr status server`
+    clearly says no server runs (after `tmv down`, #242), nothing can be running or busy: both
+    lists are empty. Any other herdr error still raises, and removal refuses."""
+    try:
+        return (team.herdr(project, 'agent', 'list', timeout=5)['agents'],
+                team.herdr(project, 'pane', 'list', timeout=5)['panes'], False)
+    except (OSError, subprocess.SubprocessError):
+        if team.server_stopped(project):
+            return [], [], True
+        raise
+
+
 def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
     """All reads and validation happen here; inability to complete a check refuses removal."""
     if not ville.has_ville(project):
@@ -78,8 +92,7 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
         state = team.load_state(project)
         if not isinstance(state, dict) or not isinstance(state.get('agents'), dict) or any(not isinstance(record, dict) for record in state['agents'].values()):
             raise ValueError('invalid team record')
-        snapshot = team.herdr(project, 'agent', 'list', timeout=5)['agents']
-        panes = team.herdr(project, 'pane', 'list', timeout=5)['panes']
+        snapshot, panes, stopped = herdr_snapshot(project)
         if not isinstance(snapshot, list) or not isinstance(panes, list):
             raise ValueError('invalid herdr snapshot')
         caller_pane = os.environ.get('HERDR_PANE_ID')
@@ -185,8 +198,7 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
             jobs.append(f'cannot check local task jobs: {exc}')
     # GitHub checks may take time: decide activity from a fresh herdr snapshot.
     try:
-        snapshot = team.herdr(project, 'agent', 'list', timeout=5)['agents']
-        panes = team.herdr(project, 'pane', 'list', timeout=5)['panes']
+        snapshot, panes, stopped = herdr_snapshot(project)
         live = next((a for a in snapshot if matches(a, record, name)), None)
         recorded_live = next((a for a in snapshot if a['pane_id'] == record.get('pane')), None)
         if recorded_live is not None and live is None:
@@ -224,7 +236,7 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
     if 'telegram' in data and 'from' in data['telegram']:
         data['telegram']['from'] = [who for who in data['telegram']['from'] if who != name]
     settings_from_data(data)
-    return Plan(name, data, state, live, owned, worktree if worktree.exists() else None, tip, repo, jobs)
+    return Plan(name, data, state, live, owned, worktree if worktree.exists() else None, tip, repo, jobs, stopped)
 
 
 def refuse_jobs(plan: Plan) -> None:
@@ -262,13 +274,14 @@ def remove(project: Path, settings: OfficeSettings, name: str, *, yes: bool = Fa
             else:
                 team.herdr(project, 'agent', 'send-keys', pane, 'ctrl+c')
             team.wait_shell(project, pane, settings.start_timeout)
-        panes = team.herdr(project, 'pane', 'list', timeout=5)['panes']
+        panes = herdr_snapshot(project)[1]
         current = next((p for p in panes if p['pane_id'] == pane), None)
         if current:
             if not record.get('terminal') or current.get('terminal_id') != record['terminal']:
                 raise ValueError('pane terminal changed; removal stopped before settings/worktree changes')
             team.herdr(project, 'pane', 'close', pane)
-        say('agent: stopped' if plan.live else 'agent: not running (owned pane cleaned up)')
+        say('agent: stopped' if plan.live else 'agent: not running (herdr is not running)' if plan.herdr_stopped
+            else 'agent: not running (owned pane cleaned up)')
     else:
         say('agent: not owned; any pre-existing process/pane is kept')
     if plan.worktree:
