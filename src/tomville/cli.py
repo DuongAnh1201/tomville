@@ -47,6 +47,11 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-V', '--version', action='version', version=f'tomville {__version__}')
     common_options(parser)
     commands = parser.add_subparsers(dest='command')
+    remove = commands.add_parser('remove', help='remove a job-free agent from a lead team')
+    common_options(remove)
+    remove.add_argument('name')
+    remove.add_argument('--yes', action='store_true', help='confirm removal without skipping job checks')
+    remove.add_argument('--delete-label', action='store_true', help='also delete the GitHub agent label')
     agent = commands.add_parser('agent', help='add or list configured team agents')
     common_options(agent)
     agent_commands = agent.add_subparsers(dest='agent_command', required=True)
@@ -466,7 +471,7 @@ def gitignore_step(args: argparse.Namespace) -> list[str]:
 
 # Commands that use a ville: refused in the home folder and outside a git repository (#197).
 VILLE_COMMANDS = frozenset({None, 'up', 'down', 'status', 'task', 'send', 'watch', 'doc', 'setup', 'new',
-                            'timeline', 'telegram', 'reply'})
+                            'timeline', 'telegram', 'reply', 'remove'})
 HOME_REFUSAL = '~ is your home folder; run tmv inside a project (a git repository)'
 
 
@@ -559,6 +564,18 @@ def setup_command(args: argparse.Namespace, project: Path, settings: OfficeSetti
             print(f'Saved {ville.redo_cli(project, kind, prompt)}: [clis.{kind}]')
     steps = gitignore_step(args) + [step for step in ville.STEPS if args.yes or confirm(f'Redo {step}?')]
     return int(ville.run_steps(project, settings, steps, args.claude_settings or ville.claude_settings_path()) > 0)
+
+
+def remove_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
+    from tomville.core.agent_removal import remove
+
+    def confirm(name: str) -> bool:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError('remove requires a terminal for confirmation, or --yes')
+        return input(f'Remove {name} from the team? [y/N] ').strip().lower() in ('y', 'yes')
+
+    return remove(project, settings, args.name, yes=args.yes, delete_label=args.delete_label,
+                  confirm=confirm, config=args.config)
 
 
 def agent_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
@@ -715,6 +732,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.verbose:
             print(f'Project: {project} · Settings: {config_path(args.config)}', file=sys.stderr)
         check_project(args.command, project, settings.demo)
+        if args.command == 'remove':
+            return remove_command(args, project, settings)
         if args.command == 'agent':
             return agent_command(args, project, settings)
         if args.command == 'watch':
