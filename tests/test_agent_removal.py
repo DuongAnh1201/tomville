@@ -30,6 +30,7 @@ class Harness:
     prs: list[dict[str, object]] = field(default_factory=list)
     commands: list[list[str]] = field(default_factory=list)
     offline: str = ''
+    status: str = 'fixture herdr status unavailable'  # what `herdr status server` fails with
 
 
 @pytest.fixture
@@ -122,8 +123,15 @@ def h(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Harness:
             return {}
         pytest.fail(f'unexpected herdr command: {args}')
 
+    def status(args: list[str], root: Path, *, timeout: float = 30) -> str:
+        harness.commands.append(args)
+        if args[1:3] == ['status', 'server']:
+            raise OSError('herdr status server: ' + harness.status)
+        pytest.fail(f'unexpected command: {args}')
+
     monkeypatch.setattr(removal, 'run_command', command)
     monkeypatch.setattr(team, 'herdr', herdr)
+    monkeypatch.setattr(team, 'run_command', status)
     return harness
 
 
@@ -192,6 +200,32 @@ def test_offline_refuses_even_with_yes(h: Harness, service: str) -> None:
     h.offline = service
     before = preserved(h.project)
     with pytest.raises(ValueError, match='cannot check'):
+        removal.remove(h.project, load_settings(h.project), 'w2', yes=True)
+    assert preserved(h.project) == before and team.worktree_path(h.project, 'w2').exists()
+
+
+def test_herdr_clearly_stopped_removes_worktree_and_settings(h: Harness, capsys: pytest.CaptureFixture[str]) -> None:
+    """After `tmv down` quit herdr nothing can run or be busy: no pane to stop, the rest as usual (#242)."""
+    h.offline = 'herdr'
+    h.status = (FIXTURES / 'herdr_status_server_stopped.txt').read_text().strip()
+    assert cli.main(['remove', 'w2', '--yes', '-C', str(h.project)]) == 0
+    text = capsys.readouterr().out
+    assert 'agent: not running (herdr is not running)' in text and 'worktree: removed' in text
+    assert not team.worktree_path(h.project, 'w2').exists()
+    git(h.project, 'show-ref', '--verify', 'refs/heads/w2')
+    assert 'w2' not in read_toml(ville.ville_path(h.project))['agents']
+    assert 'w2' not in team.load_state(h.project)['agents']
+    assert not any(cmd[:1] == ['herdr'] and cmd[1:3] not in (['agent', 'list'], ['pane', 'list'], ['status', 'server'])
+                   for cmd in h.commands)
+
+
+@pytest.mark.parametrize('reply', ['herdr server is not running or cannot be reached at /tmp/herdr.sock',
+                                   'permission denied', 'fixture herdr status unavailable'])
+def test_other_herdr_errors_still_refuse_removal(h: Harness, reply: str) -> None:
+    h.offline = 'herdr'
+    h.status = reply
+    before = preserved(h.project)
+    with pytest.raises(ValueError, match='cannot check herdr/team ownership'):
         removal.remove(h.project, load_settings(h.project), 'w2', yes=True)
     assert preserved(h.project) == before and team.worktree_path(h.project, 'w2').exists()
 

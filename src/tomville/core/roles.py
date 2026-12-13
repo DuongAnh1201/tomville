@@ -38,6 +38,17 @@ def live_agents(project: Path) -> list[Live]:
     return [row for row in rows if isinstance(row, dict)]
 
 
+def live_or_stopped(project: Path) -> list[Live]:
+    """herdr's agent list, or none at all when its server clearly isn't running (after `tmv down`, #242).
+    Any other herdr error still raises."""
+    try:
+        return live_agents(project)
+    except team.ERRORS:
+        if team.server_stopped(project):
+            return []
+        raise
+
+
 def inside(path: object, root: Path) -> bool:
     if not isinstance(path, str) or not path:
         return False
@@ -121,7 +132,7 @@ def change(project: Path, settings: OfficeSettings, name: str, role: str, option
         if not terminal:
             raise ValueError('only Tom can move the lead role: run tmv role in a terminal')
         try:
-            live = live_agents(project)
+            live = live_or_stopped(project)
         except team.ERRORS as exc:
             raise ValueError(f"herdr can't be read, so nothing changed: {exc}") from exc
         if pane and agent_pane(project, pane, live):
@@ -130,7 +141,7 @@ def change(project: Path, settings: OfficeSettings, name: str, role: str, option
         if name == lead:
             raise ValueError(f'{name} is the lead; give the lead role to another agent first: tmv role OTHER lead')
         try:
-            live = live_agents(project)
+            live = live_or_stopped(project)
         except team.ERRORS as exc:
             if pane:
                 raise ValueError(f"herdr can't be read, so the caller can't be checked: {exc}") from exc

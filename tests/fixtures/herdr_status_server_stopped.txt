@@ -1,0 +1,1 @@
+no herdr server is running at /tmp/herdr-fixture/herdr.sock

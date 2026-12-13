@@ -1107,3 +1107,29 @@ def test_up_only_starts_selected_worker_and_keeps_lead(runtime: tuple, monkeypat
     split = next(args for args, kw in calls if args[1:3] == ['pane', 'split'])
     assert split[3] == 'lead-pane'
     assert conf.lead == 'boss'
+
+
+STOPPED = (FIXTURES / 'herdr_status_server_stopped.txt').read_text().strip()
+
+
+@pytest.mark.parametrize('reply, stopped', [
+    (OSError('herdr status server: ' + STOPPED), True),
+    (OSError('herdr status server: status: not running'), True),
+    ('{"error": {"code": "server_not_running", "message": "no server"}}', True),
+    ('{"running": false, "socket_path": "/tmp/herdr-fixture.sock"}', True),
+    ((FIXTURES / 'herdr_status_server.json').read_text(), False),  # running
+    (OSError('herdr status server: herdr server is not running or cannot be reached at /tmp/herdr.sock'), False),
+    (OSError('herdr status server: permission denied'), False),
+    (FileNotFoundError('herdr'), False),  # not installed: can't tell
+    (subprocess.TimeoutExpired(['herdr'], 5), False),
+    ('{"error": {"code": "protocol_mismatch"}}', False),
+    ('not json', False),
+])
+def test_server_stopped_only_when_herdr_clearly_says_so(tmp_path, monkeypatch, reply, stopped):
+    def run(args, project, **kw):
+        assert args == ['herdr', 'status', 'server', '--json']
+        if isinstance(reply, BaseException):
+            raise reply
+        return reply
+    monkeypatch.setattr(team, 'run_command', run)
+    assert team.server_stopped(tmp_path) is stopped

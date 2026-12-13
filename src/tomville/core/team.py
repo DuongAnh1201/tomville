@@ -35,6 +35,41 @@ def herdr(project, *args, timeout=30):
     return data['result']
 
 
+# What herdr itself says when no server runs (its error code and messages). "not running or
+# cannot be reached" is deliberately absent: that could be a broken socket with agents still alive.
+NOT_RUNNING = re.compile(r'server_not_running|no herdr server is running|status:\s*not running', re.I)
+
+
+def server_stopped(project: Path) -> bool:
+    """`herdr status server` clearly says no server is running, so no agent can run or be busy.
+
+    False for every other answer or error (herdr missing, a timeout, a broken socket): callers
+    keep refusing then, as they never guess that nobody is busy (#242).
+    """
+    try:
+        raw = run_command(argv('status', 'server', '--json'), project, timeout=5)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        return bool(NOT_RUNNING.search(str(exc)))
+    except subprocess.SubprocessError:
+        return False
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return bool(NOT_RUNNING.search(raw))
+    if not isinstance(data, dict):
+        return False
+    error = data.get('error')
+    if isinstance(error, dict):
+        return error.get('code') == 'server_not_running'
+    result = data.get('result', data)
+    if not isinstance(result, dict):
+        return False
+    status = result.get('status')
+    return result.get('running') is False or (isinstance(status, str) and status.replace('_', ' ').lower() == 'not running')
+
+
 def load_state(project):
     path = project / STATE
     return json.loads(path.read_text()) if path.exists() else {'agents': {}, 'office': None}

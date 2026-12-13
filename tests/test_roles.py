@@ -30,6 +30,7 @@ class Herdr:
                                                for a in self.agents]
         self.calls: list[list[str]] = []
         self.offline = False
+        self.stopped = False  # with offline: `status server` clearly says no server runs (after tmv down)
 
     def status(self, name: str, value: str) -> None:
         next(a for a in self.agents if a['name'] == name)['agent_status'] = value
@@ -38,6 +39,8 @@ class Herdr:
         self.calls.append(args)
         if args[0] in ('tmv', 'git'):
             return ''
+        if self.offline and self.stopped and args[1:3] == ['status', 'server']:
+            raise OSError('herdr status server: ' + (FIXTURES / 'herdr_status_server_stopped.txt').read_text().strip())
         if self.offline:
             raise OSError('herdr: no server running')
         command = args[1:3]
@@ -243,6 +246,38 @@ def test_unknown_agents_and_the_current_lead_are_refused(herdr: Herdr, name: str
 
 def test_unreadable_herdr_refuses_the_lead_role(herdr: Herdr) -> None:
     herdr.offline = True
+    before = snapshot(herdr.project)  # type: ignore[attr-defined]
+    with pytest.raises(ValueError, match="herdr can't be read"):
+        run(herdr, 'w1', 'lead')
+    assert snapshot(herdr.project) == before  # type: ignore[attr-defined]
+
+
+def test_a_lead_change_goes_on_when_herdr_is_clearly_stopped(herdr: Herdr) -> None:
+    """After `tmv down` quit herdr nobody can be busy: the lead moves, and nobody needs a restart (#242)."""
+    herdr.offline = herdr.stopped = True
+    code, lines = run(herdr, 'w1', 'lead')
+    assert code == 0 and 'restart: not needed (no running agent concerned)' in lines
+    assert read_toml(ville.ville_path(herdr.project))['team']['lead'] == 'w1'  # type: ignore[attr-defined]
+    calls = [c[1:3] for c in herdr.calls if c[0] == 'herdr']
+    assert calls[:2] == [['agent', 'list'], ['status', 'server']]
+    assert all(c in (['agent', 'list'], ['status', 'server']) for c in calls)  # reads only: nothing to stop
+    assert herdr.sent == []  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize('reply', ['herdr status server: herdr server is not running or cannot be reached at /tmp/herdr.sock',
+                                   'herdr status server: permission denied', 'timeout'])
+def test_a_lead_change_still_refuses_on_any_other_herdr_error(herdr: Herdr, monkeypatch: pytest.MonkeyPatch, reply: str) -> None:
+    herdr.offline = True
+    original = team.run_command
+
+    def run_command(args: list[str], project: Path, **kwargs: object) -> str:
+        if args[1:3] == ['status', 'server']:
+            if reply == 'timeout':
+                raise subprocess.TimeoutExpired(args, 5)
+            raise OSError(reply)
+        return original(args, project, **kwargs)
+
+    monkeypatch.setattr(team, 'run_command', run_command)
     before = snapshot(herdr.project)  # type: ignore[attr-defined]
     with pytest.raises(ValueError, match="herdr can't be read"):
         run(herdr, 'w1', 'lead')
