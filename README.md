@@ -632,11 +632,12 @@ You answer a few questions once; Tomville builds the team in herdr. Nobody types
 ```bash
 tmv new      # the questions, saved in .tomville/ville.toml
 tmv up       # builds the team (no ville yet? it asks the tmv new questions first)
-tmv down     # closes only the office; agents keep working
-tmv down --agents  # confirms, then stops all configured agents and the office
+tmv down     # shows the team, asks once, stops it, then closes herdr if nothing else runs there
+tmv down --office  # closes only the office; agents keep working
+tmv down codex1    # stops one agent (asks first)
 ```
 
-After `tmv down --agents` or a herdr restart, plain `tmv` offers to start the team again before opening the office. If only some configured agents are absent, it lists those missing names. Accepting uses the normal `tmv up` startup and table, reuses running agents, and opens this office without a second office tab. Declining opens the office; Needs Attention shows `Team not running: run tmv up` while none of the configured agents is running.
+After `tmv down` or a herdr restart, plain `tmv` offers to start the team again before opening the office. If only some configured agents are absent, it lists those missing names. Accepting uses the normal `tmv up` startup and table, reuses running agents, and opens this office without a second office tab. Declining opens the office; Needs Attention shows `Team not running: run tmv up` while none of the configured agents is running.
 
 `[team] autostart = "ask"` is the default. Choose `"yes"` to start missing agents without a question or `"no"` to disable the offer (`tmv config set team.autostart no`; standard config-file precedence applies). Automatic startup needs an interactive terminal and a configured lead team. Demo mode, redirected stdin/stdout, villes without agents and pipeline teams skip it.
 
@@ -689,7 +690,7 @@ A kind without its own file in `src/tomville/clis/` gets two more questions, onc
 | `tab` | A new tab in the project folder |
 | `pane` | A split of the current pane, using an existing checkout of its branch when available; otherwise a git worktree at `.tomville/worktrees/<agent>` |
 
-Both worktree places keep their checkouts when `tmv down --agents` stops the team. The lead stays in the main checkout. Existing worktrees are never moved or deleted.
+Both worktree places keep their checkouts when `tmv down` stops the team. The lead stays in the main checkout. Existing worktrees are never moved or deleted.
 
 **One worktree per worker, for good.** A worker's startup prompt names its checkout: "Your worktree is .tomville/worktrees/codex1, yours for good. For each issue, make a branch inside it (git switch -c <branch> origin/main); never run git worktree add." The rules block in `AGENTS.md` says the same for every ville. A `tab` worker is told to make its branches in the project folder.
 
@@ -731,11 +732,20 @@ model_flag = "--model"     # "" = it takes no model
 
 **If herdr can't detect an agent**, Tomville names the pane, the running process and the last lines, with the known fix: a script launcher in front of the real binary (`tmv setup launcher codex`), a startup prompt such as folder trust (answer it yourself), a CLI that is not installed, or a shell that remembers an old path. `tmv doctor` runs the same checks without starting anything. It also reports the installed herdr version and warns outside the tested range. A herdr usage or argument error reports a CLI version mismatch instead of suggesting agent detection fixes.
 
-`tmv down` and `tmv down --office` close only the office tab recorded in `.tomville/team.json`; every agent keeps working. `tmv down NAME` stops one agent owned by `tmv up` and keeps everything else.
+**`tmv down` closes the whole team and herdr**, back to a normal terminal, so the next plain `tmv` can bring everyone back (#242):
 
-`tmv down --agents` stops every running agent configured in the ville, including agents that were already running before `tmv up`, then closes the office. It lists their statuses first, marks working agents as busy and blocked agents as waiting for an answer, and asks once `Stop them? [y/N]`. Pressing Enter declines. Use `--yes` to skip confirmation; non-interactive use requires it. Workers stop first, then the secretary, then the lead. The caller's pane is reported as `kept: lead/caller` and left running.
+1. **Preview, then one question.** One line per agent with its status (`idle`, `working (busy)`, `blocked (waiting for an answer)`), the office and Telegram tabs, and what happens to herdr: `herdr closes`, or `herdr stays open: …` with the other workspaces and panes that keep it running. Then `Close the team and herdr? [y/N]` (or `Close the team? herdr stays open. [y/N]`). Pressing Enter declines. `--yes` skips the question; without a terminal it is required.
+2. **Busy agents: refused.** If any of this ville's agents is working or waiting for an answer, nothing is stopped and the message names them. `--force` closes anyway. The pane running `tmv down` doesn't count as busy.
+3. **The team stops**: workers, then the secretary, then the lead, then the office and the Telegram bot. Worktrees, branches and uncommitted files stay on disk.
+4. **herdr closes** (`herdr server stop`, the very last step) when everything left in it is this ville's: its panes, idle shells in the project folder or its worktrees, and the pane running the command. Anything else (another project, a shell busy with something, an agent this ville didn't start) keeps herdr open; only this ville's tabs and panes close, and the line says why.
+5. **No settings change.** `.tomville/ville.toml`, `AGENTS.md`, `CLAUDE.md`, notes and issues are untouched. Only the runtime record in `.tomville/team.json` (which pane holds which agent) is cleared, so the next start is clean.
+6. **A summary is kept** in the git-ignored `.tomville/last-down.json`, written before herdr closes (the pane running the command closes with it). The next plain `tmv` prints it: "Last shutdown: 2026-12-12 18:04, 4 agents stopped, herdr closed".
 
-Owned panes are closed after their agent quits. Pre-existing panes stay at their shell, reported as `stopped (pane kept)`. Worktrees and agents outside the ville always stay. The git-ignored ownership record is updated for successful stops; panes with replaced or uncertain identities are retained for inspection. `--office`, `--agents` and `NAME` are mutually exclusive.
+Agents start fresh next time: their work stays in files, branches and issues, but their conversations don't carry over.
+
+**Only this ville's agents stop.** herdr names are global across projects, so an agent counts as this ville's only in a pane `tmv up` recorded for it (pane, terminal and kind), never by name. An agent with a configured name that this ville has no record of is listed as `not this ville's; kept` and left running. Panes `tmv up` created close after their agent quits. The lead adopted by `tmv up` in its own pane stays at its shell, reported as `stopped (pane kept)`. The caller's pane is reported as `kept: lead/caller`. Panes with replaced or uncertain identities are kept for inspection.
+
+`tmv down --office` closes only the office tab recorded in `.tomville/team.json`; every agent keeps working (this was the default before #242). `tmv down NAME` stops one agent `tmv up` started: it shows its status and asks `Stop NAME? [y/N]` (`--yes`), refuses while it is working or waiting for an answer unless `--force`, and says "NAME wasn't started by Tomville; stop it in its pane" for an agent it didn't start. `--agents` is the old name of the default, kept for scripts. `--office`, `--agents` and `NAME` are mutually exclusive.
 
 If startup stops at a trust or login question, answer it in the named pane yourself and retry `tmv up`. The pending first message is sent once the agent is ready. A failed start whose pane is still open is retained for inspection; use `tmv down NAME` before starting a replacement. Failed agents do not prevent the rest of the team from starting.
 
@@ -928,7 +938,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `remove NAME` | Remove a job-free non-lead agent after lead/human authorization and confirmation; keep branches, hooks and notes | `--yes`, `--delete-label` |
 | `role NAME ROLE` | Give an agent the `lead` (Tom only, from a terminal), `worker` or `secretary` role; update `ville.toml`, the generated Team table and secretary section, the lead registry, and offer to restart the agents concerned (see [Start your team](#start-your-team)) | `--yes`, `--email`, `--no-restart` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
-| `down [NAME] [--office \| --agents] [--yes]` | Default/`--office`: close only the office. `NAME`: one owned agent. `--agents`: confirm, then stop all ville agents and the office; pre-existing panes and the caller stay | |
+| `down [NAME] [--office \| --agents] [--yes] [--force]` | Default (`--agents` is its old name): preview, confirm, stop this ville's agents (recorded panes only), the office and Telegram, then close herdr if nothing else runs in it; refused while an agent is busy unless `--force`; settings untouched; summary in `.tomville/last-down.json`. `--office`: close only the office. `NAME`: one agent `tmv up` started, after a question | |
 | `setup probe KIND` | Lead-only, interactive record-only hook check inside herdr; saves evidence and restores the original hooks | `--yes` cannot bypass confirmation |
 | `setup cli AGENT` | Ask one agent's CLI questions again (extra start options, model flag) and save them in the ville | |
 | `setup launcher KIND` | Write a `~/.local/bin` wrapper that runs the real binary, so herdr can detect it (asks first) | |
@@ -1209,7 +1219,7 @@ Permission requests show the exact tool input and cwd, with edits also shown as 
 
 Safety blocks show the action and reason. Approve, retry sends Tom’s message to the lead; the safety check still decides on the retry. Leave it sends no prompt. Plain-text final messages with a question in any prose line or sentence are forwarded in full, with question lines bold and basic italic/code formatting preserved. Question marks in code, URLs and quoted text are ignored; replying reaches the lead normally.
 
-The hooks exchange requests and answers through private, ignored `.tomville/approvals/` files. Only the bot polls Telegram. Request IDs are random, answers are consumed once, late taps are ignored, and decisions/questions are logged in `messages.jsonl` as `telegram-approval` / `telegram-question`. Only the paired private chat can answer. Hooks look up their pane in the private, mode-600 `~/.config/tomville/leads.json` registry, then verify that the ville’s own state names this pane as lead and Telegram is enabled. A stale or invalid registry entry gets no answer. If the pane is not registered, hooks search cwd and its parents for the first matching ville. Lead startup/adoption and Telegram pairing register the pane; confirmed `tmv down --agents` and `tmv telegram off` remove that ville’s entries. Registered leads therefore keep using their ville from any folder, including outside its directory tree. Workers and other panes remain excluded.
+The hooks exchange requests and answers through private, ignored `.tomville/approvals/` files. Only the bot polls Telegram. Request IDs are random, answers are consumed once, late taps are ignored, and decisions/questions are logged in `messages.jsonl` as `telegram-approval` / `telegram-question`. Only the paired private chat can answer. Hooks look up their pane in the private, mode-600 `~/.config/tomville/leads.json` registry, then verify that the ville’s own state names this pane as lead and Telegram is enabled. A stale or invalid registry entry gets no answer. If the pane is not registered, hooks search cwd and its parents for the first matching ville. Lead startup/adoption and Telegram pairing register the pane; a confirmed full `tmv down` and `tmv telegram off` remove that ville’s entries. Registered leads therefore keep using their ville from any folder, including outside its directory tree. Workers and other panes remain excluded.
 
 Other team shapes are not supported: setup stops before token entry; a running bot replies with the unsupported-shape message and sends no notifications or questions. Telegram can be set up again after switching back to lead + workers.
 

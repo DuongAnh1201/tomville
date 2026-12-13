@@ -144,13 +144,14 @@ def build_parser() -> argparse.ArgumentParser:
     setup.add_argument('kind', nargs='?')
     up = commands.add_parser('up', help='start the team and office in herdr')
     common_options(up)
-    down = commands.add_parser('down', help='close the office, or stop the team with --agents')
+    down = commands.add_parser('down', help='close the whole team, then herdr if nothing else runs in it')
     common_options(down)
     stop = down.add_mutually_exclusive_group()
-    stop.add_argument('name', nargs='?')
-    stop.add_argument('--office', action='store_true', help='close only the owned office tab (default)')
-    stop.add_argument('--agents', action='store_true', help='stop all ville agents, then the office')
-    down.add_argument('--yes', action='store_true', help='confirm --agents without prompting')
+    stop.add_argument('name', nargs='?', help='stop only this agent')
+    stop.add_argument('--office', action='store_true', help='close only the office tab; agents keep working')
+    stop.add_argument('--agents', action='store_true', help='the default: the whole team (kept for scripts)')
+    down.add_argument('--yes', action='store_true', help="don't ask; required without a terminal")
+    down.add_argument('--force', action='store_true', help='also stop agents that are working or waiting for an answer')
     task = commands.add_parser('task', help='manage GitHub task cards')
     common_options(task)
     tasks = task.add_subparsers(dest='task_command', required=True)
@@ -645,14 +646,26 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
         if new_command(args, project, start=False):
             return 1
         settings = load_settings(project, config=args.config)
-    def approve_shutdown(preview: list[dict[str, object]]) -> bool:
+    def show(preview: list[dict[str, object]]) -> None:
         for row in preview:
-            print(f"{row['agent']} · {row['pane'] or '—'} · {row['result']}", file=sys.stderr, flush=True)
+            if row['agent'] == 'herdr':
+                print(f"herdr {row['result']}", file=sys.stderr, flush=True)
+            else:
+                print(f"{row['agent']} · {row['pane'] or '—'} · {row['result']}", file=sys.stderr, flush=True)
+
+    def approve_shutdown(preview: list[dict[str, object]]) -> bool:
+        show(preview)
         if args.yes:
             return True
         if not sys.stdin.isatty():
-            raise ValueError('tmv down --agents requires --yes when non-interactive')
-        return input('Stop them? [y/N] ').strip().lower() in ('y', 'yes')
+            raise ValueError('tmv down requires --yes when non-interactive')
+        if args.name:
+            question = f'Stop {args.name}? [y/N] '
+        elif any(row['agent'] == 'herdr' and row['result'] == 'closes' for row in preview):
+            question = 'Close the team and herdr? [y/N] '
+        else:
+            question = 'Close the team? herdr stays open. [y/N] '
+        return input(question).strip().lower() in ('y', 'yes')
 
     if command == 'up':  # every agent is told to read AGENTS.md: make sure it holds the rules
         for notice in ville.hook_notices(settings):
@@ -666,7 +679,15 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
     if command == 'up':
         rows = team.up(project, settings) if open_office else team.up(project, settings, open_office=False)
     else:
-        rows = team.down(project, args.name, settings=settings, agents=args.agents, confirm=approve_shutdown)
+        # The whole team is the default since #242 (--agents is its old name). A ville without a
+        # lead team keeps the office-only default: there is no team to stop.
+        full = args.agents or not (args.name or args.office) and settings.team == 'lead' and bool(settings.agents)
+        try:
+            rows = team.down(project, args.name, settings=settings, agents=full, confirm=approve_shutdown, force=args.force)
+        except team.Refused as exc:
+            show(exc.rows)
+            print(f'tmv down: {exc}', file=sys.stderr, flush=True)
+            return 1
 
     lines = ['agent · place · pane · result']
     for row in rows:
@@ -676,7 +697,15 @@ def team_command(args: argparse.Namespace, project: Path, settings: OfficeSettin
         if row.get('fix'):
             lines.append('Fix: ' + row['fix'])
     output(rows, args, '\n'.join(lines))
-    return int(any(row['result'].startswith('FAILED') for row in rows))
+    failed = any(row['result'].startswith('FAILED') for row in rows)
+    if command == 'down' and any(row['agent'] == 'herdr' and row['result'] == 'closing' for row in rows):
+        print('herdr: closing; run tmv to bring the team back', file=sys.stderr, flush=True)
+        try:
+            team.stop_herdr(project)  # last: this pane closes with herdr
+        except team.ERRORS as exc:
+            print(f'herdr: FAILED to close: {exc}', file=sys.stderr, flush=True)
+            return 1
+    return int(failed)
 
 
 def offer_team_start(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> str:

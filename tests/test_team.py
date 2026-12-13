@@ -54,6 +54,19 @@ def runtime(tmp_path, monkeypatch):
             return json.dumps(data)
         if command == ['pane', 'read']:
             return 'Trust this folder?'
+        if command == ['workspace', 'list']:
+            return (FIXTURES / 'herdr_workspace_list.json').read_text()
+        # Quitting and closing change what herdr lists, as they do live.
+        if command == ['agent', 'prompt'] and args[4].startswith('/') or command == ['agent', 'send-keys']:
+            agents[:] = [a for a in agents if a['pane_id'] != args[3]]
+            for pane in panes:
+                if pane['pane_id'] == args[3]:
+                    for key in ('agent', 'agent_session', 'name'):
+                        pane.pop(key, None)
+        if command == ['pane', 'close']:
+            panes[:] = [p for p in panes if p['pane_id'] != args[3]]
+        if command == ['tab', 'close']:
+            panes[:] = [p for p in panes if p.get('tab_id') != args[3]]
         return json.dumps({'result': {}})
     monkeypatch.setattr(team, 'run_command', run)
     return tmp_path, calls, agents, panes, tabs
@@ -324,49 +337,72 @@ def office_state(runtime):
     return record
 
 
-@pytest.mark.parametrize('option', [[], ['--office']])
-def test_down_default_and_office_keep_all_agents(runtime, option):
+def test_down_office_keeps_all_agents(runtime):
     project, calls, agents, panes, tabs = runtime
     office = office_state(runtime)
-    assert main(['down', *option, '-C', str(project)]) == 0
+    assert main(['down', '--office', '-C', str(project)]) == 0
     assert any(a == ['herdr', 'tab', 'close', office['tab']] for a, kw in calls)
     assert not any(a[1:3] in (['agent', 'prompt'], ['agent', 'send-keys'], ['agent', 'list']) for a, kw in calls)
+    assert not any(a[1:3] == ['server', 'stop'] for a, kw in calls)
     assert 'working' in team.load_state(project)['agents']
 
 
-def shutdown_team(runtime):
+def test_down_without_a_lead_team_keeps_the_office_only_default(runtime):
+    project, calls, *_ = runtime
+    office = office_state(runtime)
+    ville.write_ville(project, {'team': {'shape': 'pipeline', 'stages': ['a', 'b']}})
+    assert main(['down', '-C', str(project)]) == 0
+    assert any(a == ['herdr', 'tab', 'close', office['tab']] for a, kw in calls)
+    assert not any(a[1:3] in (['agent', 'prompt'], ['server', 'stop']) for a, kw in calls)
+    assert not (project / team.LAST_DOWN).exists()
+
+
+SHUTDOWN_VILLE = {'team': {'shape': 'lead', 'lead': 'boss'},
+                  'agents': {'boss': {'kind': 'claude', 'place': 'here'}, 'secretary': {'kind': 'claude', 'role': 'secretary'},
+                             'worker': {'kind': 'codex'}, 'outsider_missing': {'kind': 'gemini'}}}
+
+
+def shutdown_team(runtime, *, unrelated=True, **statuses):
+    """This ville: worker and secretary in panes tmv up made, boss adopted in its own pane;
+    outsider_missing not running. `unrelated` is another project's agent in herdr."""
     project, calls, agents, panes, tabs = runtime
     office = office_state(runtime)
     agents.clear()
     conf = settings(boss=AgentSpec('boss', 'claude', place='here'), secretary=AgentSpec('secretary', 'claude', role='secretary'), worker=AgentSpec('worker', 'codex'), outsider_missing=AgentSpec('outsider_missing', 'gemini'))
-    for name, status in [('boss', 'idle'), ('secretary', 'blocked'), ('worker', 'working'), ('unrelated', 'working')]:
+    names = ['boss', 'secretary', 'worker'] + (['unrelated'] if unrelated else [])
+    for name in names:
+        status = statuses.get(name, 'working' if name == 'unrelated' else 'idle')
         agent = dict(recorded('herdr_agent_start.json')['result']['agent'], name=name, agent='codex' if name == 'worker' else 'claude', pane_id=name, terminal_id='term-' + name, agent_status=status)
+        if name == 'unrelated':
+            agent.update(workspace_id='wO', cwd='/elsewhere/other-project')
         agents.append(agent)
         panes.append(dict(agent))
     state = team.load_state(project)
-    state['agents'] = {'worker': {'pane': 'worker', 'terminal': 'term-worker', 'kind': 'codex'}}
+    state['agents'] = {'worker': {'pane': 'worker', 'terminal': 'term-worker', 'kind': 'codex'},
+                       'secretary': {'pane': 'secretary', 'terminal': 'term-secretary', 'kind': 'claude'}}
+    state.update(lead_pane='boss', lead_terminal='term-boss', lead_kind='claude')
     team.save_state(project, state)
     return conf, office
 
 
-def test_full_shutdown_order_owned_and_existing_panes(runtime):
+def test_full_shutdown_order_owned_and_adopted_panes(runtime):
     project, calls, *_ = runtime
     conf, office = shutdown_team(runtime)
     previews = []
     rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: previews.append(rows) or True)
-    assert [r['agent'] for r in rows] == ['worker', 'outsider_missing', 'secretary', 'boss', 'office']
-    assert [r['result'] for r in rows] == ['stopped', 'not running', 'stopped (pane kept)', 'stopped (pane kept)', 'stopped']
-    assert any(r['result'] == 'working (busy)' for r in previews[0])
-    assert any(r['result'] == 'blocked (waiting for an answer)' for r in previews[0])
+    assert [r['agent'] for r in rows] == ['worker', 'outsider_missing', 'secretary', 'boss', 'office', 'herdr']
+    assert [r['result'] for r in rows[:5]] == ['stopped', 'not running', 'stopped', 'stopped (pane kept)', 'stopped']
+    assert [r['result'] for r in previews[0]][:4] == ['idle', 'not running', 'idle', 'idle']
     assert [a[3] for a, kw in calls if a[1:3] == ['agent', 'prompt']] == ['worker', 'secretary', 'boss']
-    assert [a[3] for a, kw in calls if a[1:3] == ['pane', 'close']] == ['worker']
+    assert [a[3] for a, kw in calls if a[1:3] == ['pane', 'close']] == ['worker', 'secretary']
     assert not any('unrelated' in a for a, kw in calls)
     assert team.load_state(project)['agents'] == {} and team.load_state(project)['office'] is None
+    assert rows[-1]['result'] == 'kept: other workspaces/panes are running: other-project (unrelated)'
 
 
 def test_full_shutdown_keeps_caller_and_reports_it(runtime, monkeypatch):
     project, calls, *_ = runtime
-    conf, _ = shutdown_team(runtime)
+    conf, _ = shutdown_team(runtime, boss='working')  # the caller is busy running tmv down: not a refusal
     monkeypatch.setenv('HERDR_PANE_ID', 'boss')
     previews = []
     rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: previews.append(rows) or True)
@@ -382,7 +418,8 @@ def test_declined_shutdown_changes_nothing(runtime):
     rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: False)
     assert all(r['result'] == 'cancelled' for r in rows)
     assert (project / team.STATE).read_text() == before
-    assert all(a[1:3] in (['pane', 'list'], ['agent', 'list']) for a, kw in calls)
+    assert all(a[1:3] in (['pane', 'list'], ['agent', 'list'], ['workspace', 'list'], ['pane', 'process-info']) for a, kw in calls)
+    assert not (project / team.LAST_DOWN).exists()
 
 
 @pytest.mark.parametrize('options', [['--office', '--agents'], ['worker', '--office'], ['worker', '--agents']])
@@ -393,40 +430,171 @@ def test_shutdown_conflicting_options_are_usage_errors(runtime, options):
     assert exc.value.code == 2 and calls == []
 
 
-def test_full_shutdown_noninteractive_requires_yes(runtime, monkeypatch, capsys):
+@pytest.mark.parametrize('options', [[], ['--agents'], ['worker']])
+def test_shutdown_noninteractive_requires_yes(runtime, monkeypatch, capsys, options):
     project, calls, *_ = runtime
-    ville.write_ville(project, {'team': {'shape': 'lead', 'lead': 'boss'}, 'agents': {'boss': {'kind': 'claude'}}})
+    shutdown_team(runtime)
+    ville.write_ville(project, SHUTDOWN_VILLE)
     monkeypatch.setattr('sys.stdin.isatty', lambda: False)
     with pytest.raises(SystemExit) as exc:
-        main(['down', '--agents', '-C', str(project)])
+        main(['down', *options, '-C', str(project)])
     assert exc.value.code == 2
-    assert 'requires --yes when non-interactive' in capsys.readouterr().err
-    assert all(a[1:3] in (['pane', 'list'], ['agent', 'list']) for a, kw in calls)
-    assert main(['down', '--agents', '--yes', '-C', str(project)]) == 0
+    assert 'tmv down requires --yes when non-interactive' in capsys.readouterr().err
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close'], ['tab', 'close'], ['server', 'stop']) for a, kw in calls)
+    assert main(['down', *options, '--yes', '-C', str(project)]) == 0
 
 
-def test_full_shutdown_default_no_and_prompt_flags(runtime, monkeypatch, capsys):
+@pytest.mark.parametrize('unrelated, question', [(True, 'Close the team? herdr stays open. [y/N] '), (False, 'Close the team and herdr? [y/N] ')])
+def test_full_shutdown_default_no_and_question(runtime, monkeypatch, capsys, unrelated, question):
     project, calls, *_ = runtime
-    conf, _ = shutdown_team(runtime)
-    ville.write_ville(project, {'team': {'shape': 'lead', 'lead': 'boss'}, 'agents': {'worker': {'kind': 'codex'}, 'secretary': {'kind': 'claude', 'role': 'secretary'}, 'boss': {'kind': 'claude'}}})
+    shutdown_team(runtime, unrelated=unrelated)
+    ville.write_ville(project, SHUTDOWN_VILLE)
     monkeypatch.setattr('sys.stdin.isatty', lambda: True)
     prompts = []
     monkeypatch.setattr('builtins.input', lambda text: prompts.append(text) or '')
-    assert main(['down', '--agents', '-C', str(project)]) == 0
-    assert prompts == ['Stop them? [y/N] ']
-    output = capsys.readouterr().err
-    assert 'working (busy)' in output and 'blocked (waiting for an answer)' in output
-    assert all(a[1:3] in (['pane', 'list'], ['agent', 'list']) for a, kw in calls)
+    assert main(['down', '-C', str(project)]) == 0
+    assert prompts == [question]
+    err = capsys.readouterr().err
+    assert 'worker · worker · idle' in err and 'office · wC:pA · open' in err
+    assert ('herdr stays open: other-project (unrelated)' if unrelated else 'herdr closes') in err
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close'], ['tab', 'close'], ['server', 'stop']) for a, kw in calls)
 
 
-def test_full_shutdown_adopted_lead_stops_when_not_caller(runtime):
+def test_check_1_idle_team_alone_in_herdr_closes_herdr_last_and_keeps_settings(runtime, monkeypatch, capsys):
     project, calls, *_ = runtime
+    shutdown_team(runtime, unrelated=False)
+    ville.write_ville(project, SHUTDOWN_VILLE)
+    (project / 'AGENTS.md').write_text('# Rules\n')
+    before = {name: (project / name).read_bytes() for name in ('.tomville/ville.toml', 'AGENTS.md')}
+    monkeypatch.setattr('sys.stdin.isatty', lambda: True)
+    monkeypatch.setattr('builtins.input', lambda text: 'y')
+    assert main(['down', '-C', str(project)]) == 0
+    herdr_calls = [a[1:] for a, kw in calls if a[0] == 'herdr']
+    assert herdr_calls[-1] == ['server', 'stop']
+    assert herdr_calls.count(['server', 'stop']) == 1
+    assert {name: (project / name).read_bytes() for name in before} == before
+    last = json.loads((project / team.LAST_DOWN).read_text())
+    assert last['stopped'] == ['worker', 'secretary', 'boss'] and last['herdr'] == 'closed'
+    assert 'T' in last['time'] and 'kept' not in last
+    err = capsys.readouterr().err
+    assert err.index('herdr closes') < err.index('herdr: closing')
+
+
+def test_check_2_busy_worker_refuses_everything_unless_forced(runtime, monkeypatch, capsys):
+    project, calls, *_ = runtime
+    shutdown_team(runtime, unrelated=False, worker='working', secretary='blocked')
+    ville.write_ville(project, SHUTDOWN_VILLE)
+    before = (project / team.STATE).read_text()
+    assert main(['down', '--yes', '-C', str(project)]) == 1
+    err = capsys.readouterr().err
+    assert 'tmv down: secretary, worker are working or waiting for an answer; nothing was stopped (use --force to stop them anyway)' in err
+    assert 'worker · worker · working (busy)' in err and 'secretary · secretary · blocked (waiting for an answer)' in err
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close'], ['tab', 'close'], ['server', 'stop']) for a, kw in calls)
+    assert (project / team.STATE).read_text() == before and not (project / team.LAST_DOWN).exists()
+    assert main(['down', '--yes', '--force', '-C', str(project)]) == 0
+    assert [a[3] for a, kw in calls if a[1:3] == ['agent', 'prompt']] == ['worker', 'secretary', 'boss']
+    assert [a[1:] for a, kw in calls if a[0] == 'herdr'][-1] == ['server', 'stop']
+
+
+def test_check_2_agent_turning_busy_while_asked_refuses(runtime):
+    project, calls, agents, *_ = runtime
     conf, _ = shutdown_team(runtime)
-    state = team.load_state(project)
-    state['lead_pane'] = 'boss'
-    team.save_state(project, state)
+    def approve(rows):
+        next(a for a in agents if a['name'] == 'worker')['agent_status'] = 'working'
+        return True
+    with pytest.raises(team.Refused, match='worker is working or waiting for an answer.*while you were answering'):
+        team.down(project, settings=conf, agents=True, confirm=approve)
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close'], ['tab', 'close']) for a, kw in calls)
+
+
+def test_check_3_another_project_keeps_herdr_open_and_says_why(runtime, capsys):
+    project, calls, *_ = runtime
+    shutdown_team(runtime)
+    ville.write_ville(project, SHUTDOWN_VILLE)
+    assert main(['down', '--yes', '-C', str(project)]) == 0
+    assert any(a == ['herdr', 'tab', 'close', 'wC:t7'] for a, kw in calls)
+    assert [a[3] for a, kw in calls if a[1:3] == ['pane', 'close']] == ['worker', 'secretary']
+    assert not any(a[1:3] == ['server', 'stop'] for a, kw in calls)
+    assert not any('unrelated' in a for a, kw in calls)
+    out = capsys.readouterr()
+    assert 'herdr · server · — · kept: other workspaces/panes are running: other-project (unrelated)' in out.out
+    last = json.loads((project / team.LAST_DOWN).read_text())
+    assert last['herdr'] == 'kept' and 'other-project (unrelated)' in last['reason']
+
+
+def test_check_3_busy_shell_in_the_project_keeps_herdr_open(runtime, monkeypatch):
+    project, calls, agents, panes, tabs = runtime
+    conf, _ = shutdown_team(runtime, unrelated=False)
+    panes.append({'pane_id': 'vim', 'terminal_id': 'term-vim', 'cwd': str(project), 'workspace_id': 'wV'})
+    original = team.run_command
+    def run(args, project, **kw):
+        if args[1:3] == ['pane', 'process-info'] and args[-1] == 'vim':
+            return (FIXTURES / 'herdr_codex_process.json').read_text()
+        return original(args, project, **kw)
+    monkeypatch.setattr(team, 'run_command', run)
     rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: True)
+    assert rows[-1]['result'] == f'kept: other workspaces/panes are running: Launch ville (pane in {project})'
+    # idle shells (in the project, or the adopted lead's kept pane) are this ville's: herdr may close with them
+    monkeypatch.setattr(team, 'run_command', original)
+    calls.clear()
+    assert team.herdr_others(project, panes, agents, ours=set(), shells={'boss'}, caller=None) == []
+
+
+def test_check_4_same_names_in_another_ville_are_never_touched(runtime, tmp_path):
+    project, calls, agents, panes, tabs = runtime
+    conf, _ = shutdown_team(runtime, unrelated=False)
+    # The other ville runs its own boss and worker under the same global herdr names.
+    for name in ('boss', 'worker'):
+        agent = dict(recorded('herdr_agent_start.json')['result']['agent'], name=name, agent='codex' if name == 'worker' else 'claude',
+                     pane_id='other-' + name, terminal_id='term-other-' + name, workspace_id='wO', cwd='/elsewhere/other-project')
+        agents.append(agent)
+        panes.append(dict(agent))
+    state = team.load_state(project)
+    del state['agents']['worker']  # this ville's worker isn't running: its name now belongs to the other ville only
+    team.save_state(project, state)
+    agents[:] = [a for a in agents if a['pane_id'] != 'worker']
+    panes[:] = [p for p in panes if p['pane_id'] != 'worker']
+    rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: True)
+    assert next(r for r in rows if r['agent'] == 'worker')['result'] == "not this ville's; kept"
     assert next(r for r in rows if r['agent'] == 'boss')['result'] == 'stopped (pane kept)'
+    assert not any(any(str(x).startswith('other-') for x in a) for a, kw in calls)
+    assert rows[-1]['result'] == 'kept: other workspaces/panes are running: other-project (boss, worker)'
+
+
+def test_check_5_named_stop_asks_and_refuses_while_busy(runtime, monkeypatch, capsys):
+    project, calls, agents, *_ = runtime
+    shutdown_team(runtime, worker='working')
+    ville.write_ville(project, SHUTDOWN_VILLE)
+    monkeypatch.setattr('sys.stdin.isatty', lambda: True)
+    prompts = []
+    monkeypatch.setattr('builtins.input', lambda text: prompts.append(text) or 'y')
+    assert main(['down', 'worker', '-C', str(project)]) == 1
+    assert prompts == [] and 'tmv down: worker is working or waiting for an answer; nothing was stopped (use --force to stop it anyway)' in capsys.readouterr().err
+    next(a for a in agents if a['name'] == 'worker')['agent_status'] = 'idle'
+    assert main(['down', 'worker', '-C', str(project)]) == 0
+    assert prompts == ['Stop worker? [y/N] ']
+    assert [a[3] for a, kw in calls if a[1:3] == ['pane', 'close']] == ['worker']
+    assert not any(a[1:3] in (['tab', 'close'], ['server', 'stop']) for a, kw in calls)
+    assert 'worker · worker · idle' in capsys.readouterr().err
+
+
+def test_check_5_named_stop_forced_while_busy(runtime):
+    project, calls, *_ = runtime
+    conf, _ = shutdown_team(runtime, worker='working')
+    rows = team.down(project, 'worker', settings=conf, force=True)
+    assert rows[0]['result'] == 'stopped'
+
+
+def test_check_5_named_agent_tomville_did_not_start(runtime, monkeypatch, capsys):
+    project, calls, *_ = runtime
+    shutdown_team(runtime)
+    ville.write_ville(project, SHUTDOWN_VILLE)
+    assert main(['down', 'unrelated', '--yes', '-C', str(project)]) == 1
+    assert "tmv down: unrelated wasn't started by Tomville; stop it in its pane" in capsys.readouterr().err
+    assert main(['down', 'boss', '--yes', '-C', str(project)]) == 1  # the adopted lead: it was there before tmv up
+    assert main(['down', 'nobody', '--yes', '-C', str(project)]) == 0
+    assert 'nobody · — · — · not running' in capsys.readouterr().out
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close']) for a, kw in calls)
 
 
 def test_named_shutdown_keeps_office_and_other_agents(runtime):
@@ -448,17 +616,19 @@ def test_full_shutdown_rechecks_identity_after_confirmation(runtime):
     rows = team.down(project, settings=conf, agents=True, confirm=approve)
     assert next(r for r in rows if r['agent'] == 'worker')['result'].startswith('FAILED: pane now belongs to replacement')
     assert not any(a[1:3] == ['agent', 'prompt'] and a[3] == 'worker' for a, kw in calls)
+    assert 'worker: FAILED' in ' '.join(json.loads((project / team.LAST_DOWN).read_text())['kept'])
 
 
-def test_full_shutdown_includes_running_agent_with_gone_owned_pane(runtime):
+def test_full_shutdown_never_stops_a_namesake_of_a_gone_pane(runtime):
     project, calls, *_ = runtime
     conf, _ = shutdown_team(runtime)
     state = team.load_state(project)
     state['agents']['worker']['pane'] = 'gone'
     team.save_state(project, state)
     rows = team.down(project, settings=conf, agents=True, confirm=lambda rows: True)
-    assert next(r for r in rows if r['agent'] == 'worker')['result'] == 'stopped (pane kept)'
-    assert not any(a == ['herdr', 'pane', 'close', 'worker'] for a, kw in calls)
+    assert next(r for r in rows if r['agent'] == 'worker')['result'] == "not this ville's; kept"
+    assert not any(a[1:3] in (['agent', 'prompt'], ['pane', 'close']) and a[3] == 'worker' for a, kw in calls)
+    assert 'worker' not in team.load_state(project)['agents']  # the stale record is cleared
 
 
 def test_shutdown_waits_for_recorded_slow_exit(runtime, monkeypatch, capsys):
@@ -504,6 +674,17 @@ def test_shutdown_timeout_keeps_owned_pane(runtime, monkeypatch):
     assert rows[0]['result'].startswith('FAILED: shell not ready')
     assert 'worker' in team.load_state(project)['agents']
     assert not any(a == ['herdr', 'pane', 'close', 'worker'] for a, kw in calls)
+
+
+def test_stop_herdr_failure_keeps_the_summary_honest(runtime, monkeypatch):
+    project, *_ = runtime
+    team.write_last_down(project, {'time': 't', 'stopped': [], 'herdr': 'closed'})
+    def fail(args, project, **kw):
+        raise OSError('herdr server stop: no server')
+    monkeypatch.setattr(team, 'run_command', fail)
+    with pytest.raises(OSError):
+        team.stop_herdr(project)
+    assert json.loads((project / team.LAST_DOWN).read_text())['herdr'] == 'kept'
 
 
 def test_telegram_tab_up_repeat_and_shutdown(runtime):

@@ -24,7 +24,7 @@ from tomville.core.commands import run_command
 from tomville.core.herdr_cli import argv
 from tomville.core.settings import OfficeSettings
 
-LAST_DOWN = Path('.tomville/last-down.json')
+LAST_DOWN = team.LAST_DOWN  # written by tmv down (#242)
 SERVER_WAIT = 15.0  # seconds for a fresh headless server to answer
 HINT = 'start the team with `tmv up` inside herdr, or run `tmv` in a terminal'
 MISSING = "herdr isn't installed, so the team can't start; install it (README: Install) and run `tmv` again"
