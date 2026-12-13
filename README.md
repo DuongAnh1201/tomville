@@ -2,14 +2,14 @@
 
 2026-10-16 · Tom Nguyen
 
-**Status (2026-12-06):** **1.0.0**, the first stable release (on PyPI from 2026-12-06; see [CHANGELOG.md](CHANGELOG.md)). New since 0.3.0:
-- a Workspace office UI you can switch to with `u`, with a four-room office;
-- the event timeline and Needs Attention panel (M19);
-- the Docs app (M21);
-- CLI profiles and hooks for every agent kind herdr can start (M17);
-- agent colours and optional work categories (M20);
-- worker checkouts kept inside the project;
-- `tmv` offering to start the team.
+**Status (2026-12-13):** **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)). New since 1.0.0:
+- `tmv agent add` / `tmv agent list`, `tmv remove NAME` and `tmv role NAME lead|worker|secretary`: manage the team without editing the ville;
+- a Team table in the generated `AGENTS.md` block;
+- plain `tmv` in a normal terminal starts herdr and the whole team;
+- `tmv doctor` warns about worker worktrees outside the project;
+- the Apache 2.0 license (1.0.0 and earlier: MIT).
+
+1.0.0 brought the Workspace office UI, the event timeline and Needs Attention panel, the Docs app, profiles and hooks for every agent CLI, and worker checkouts inside the project.
 
 Part 1 (M0–M7) is done. In Part 2, M17–M21 are merged. See [milestones.md](milestones.md).
 

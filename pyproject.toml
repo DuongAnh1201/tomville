@@ -1,13 +1,13 @@
 [project]
 name = "tomville"
-version = "1.0.0"
-description = "A retro game view of your agent team, built on top of herdr"
+version = "1.1.0"
+description = "A retro terminal office for your AI coding agents on herdr: every agent (Claude Code, Codex, Gemini, Cursor, opencode or any other CLI) is a pixel pet, with a GitHub task board, timeline, shared docs and Telegram"
 readme = "docs/pypi.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
 authors = [{ name = "Tom Nguyen", email = "tomnguyen6766@gmail.com" }]
-keywords = ["herdr", "agents", "claude", "codex", "tui", "textual", "terminal", "game"]
+keywords = ["herdr", "ai-agents", "coding-agents", "multi-agent", "agent-orchestration", "claude-code", "codex", "gemini", "tui", "textual", "terminal", "pixel-art"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Environment :: Console",

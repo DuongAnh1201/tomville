@@ -1,6 +1,24 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-13)
+
+**Manage your team after `tmv new`.** Add, remove and reassign agents with one command each, instead of editing the ville by hand. Plain `tmv` in a normal terminal now brings herdr and the whole team back. Tomville is now Apache 2.0 licensed. Tested with herdr 0.9.5, Python 3.11 and 3.13, on macOS and Ubuntu.
+
+### 👥 Team commands
+
+- **`tmv agent add [NAME]`** adds a teammate. It asks the same questions as `tmv new` (kind, model, place, role, pet, colour; the email for a secretary). It saves the ville, creates the GitHub `agent:NAME` label, installs hooks when the kind is new, and offers to start just that agent. Your existing settings and hand-written rules stay as they are. For scripts: `tmv agent add w3 --kind codex --place worktree --yes --no-start` (#234).
+- **`tmv agent list`** shows each agent's kind, model, role, place and live status (`unknown` when herdr can't be reached); `--json` too. It only reports agents in this ville's own panes, never same-named agents of another project (#234).
+- **A Team table in `AGENTS.md`.** The generated block now lists every agent with its kind, model, role and folder, so every agent knows the team. `tmv setup` refreshes it (#234).
+- **`tmv remove NAME`** takes an agent out of the team. It's refused while the agent has any job: open issues or PRs, working or waiting in herdr, uncommitted files or commits not on GitHub. The lead can't be removed until another agent is the lead. Only the lead or a person can run it. It asks first, stops the agent, removes its worktree, and keeps its branches, notes and history; the GitHub label stays unless you add `--delete-label` (#235).
+- **`tmv role NAME lead|worker|secretary`** reassigns roles. Moving the lead role is for a person only, from a terminal, and is refused while either lead is busy; the old lead becomes a worker in its own worktree. The secretary role can be moved or dropped by a person or the lead. It updates the ville, the Team table, the secretary rules and Telegram routing, tells the agents concerned and offers to restart them; `tmv doctor` warns until they have restarted (#238).
+
+### ▶️ Start from a normal terminal
+
+- **Plain `tmv` outside herdr** asks "herdr isn't running. Start herdr and the team?" Yes starts herdr, opens a workspace for the project (or reuses this ville's), runs `tmv up` there and attaches you. `[team] autostart = "yes"` skips the question, `"no"` turns it off. Without herdr installed it asks nothing and prints how to install it. Agents start fresh: their work stays in files, branches and issues (#243).
+
+### 🩺 Doctor
+
+- **`tmv doctor` warns about worker worktrees outside the project**, from before 1.0.0, with their branch and whether they have uncommitted changes, and how to remove them. The README lists every file Tomville writes outside the project (#198).
 
 ### License
 
