@@ -98,6 +98,7 @@ def setup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, pytest
     monkeypatch.delenv('HERDR_ENV', raising=False)
     monkeypatch.delenv('HERDR_PANE_ID', raising=False)
     monkeypatch.setattr(launch, 'tmv_command', lambda: ['/fixture/bin/tmv'])
+    monkeypatch.setattr(launch, 'installed', lambda: True)  # the fake below is herdr, wherever the suite runs
     opened: list[str] = []
     monkeypatch.setattr(switch, 'run_office', lambda *args, **kwargs: opened.append('office'))
     return project, monkeypatch, opened
@@ -218,6 +219,27 @@ def test_nothing_starts_without_consent_or_a_terminal(setup: tuple[Path, pytest.
     if case != 'answer-no':
         assert err.strip().splitlines()[-1] == f"tomville: the team isn't running; {launch.HINT}"
     assert (project / '.tomville/ville.toml').read_bytes() == before
+
+
+@pytest.mark.parametrize('tty', [True, False])
+def test_herdr_not_installed_asks_nothing_and_opens_the_office(setup: tuple[Path, pytest.MonkeyPatch, list[str]],
+                                                               capsys: pytest.CaptureFixture[str], tty: bool) -> None:
+    project, monkeypatch, opened = setup
+    before = ville(project)
+    monkeypatch.setattr(launch, 'installed', lambda: False)
+    fake = Herdr(project)
+    code, asked = run(setup, fake, tty=tty)
+    assert code == 0 and asked == [] and fake.calls == [] and opened == ['office']
+    assert capsys.readouterr().err.strip().splitlines()[-1] == f'tomville: {launch.MISSING}'
+    assert (project / '.tomville/ville.toml').read_bytes() == before
+
+
+def test_installed_looks_for_herdr_on_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv('PATH', str(tmp_path))
+    assert not launch.installed()
+    (tmp_path / 'herdr').write_text('#!/bin/sh\n')
+    (tmp_path / 'herdr').chmod(0o755)
+    assert launch.installed()
 
 
 def test_a_running_team_opens_todays_office(setup: tuple[Path, pytest.MonkeyPatch, list[str]]) -> None:

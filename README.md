@@ -650,7 +650,7 @@ After `tmv down --agents` or a herdr restart, plain `tmv` offers to start the te
    - it runs `tmv up` in a shell pane there, so the lead, workers, secretary, office and Telegram start as they always do;
    - it hands your terminal to herdr, on that workspace.
 
-Nothing in `ville.toml`, `AGENTS.md` or your notes changes; only the runtime record in `.tomville/team.json` remembers the workspace. Without a terminal (scripts, pipes), `tmv` starts nothing and prints how to start the team.
+Nothing in `ville.toml`, `AGENTS.md` or your notes changes; only the runtime record in `.tomville/team.json` remembers the workspace. Without a terminal (scripts, pipes), `tmv` starts nothing and prints how to start the team. When herdr isn't installed (not on `PATH`), it asks nothing: it prints how to install herdr and opens the offline office.
 
 Agents start fresh each time. Their work stays in files, branches and issues, but their conversations don't carry over: the start-up prompt points each one back to `AGENTS.md` and the board.
 

@@ -27,6 +27,7 @@ from tomville.core.settings import OfficeSettings
 LAST_DOWN = Path('.tomville/last-down.json')
 SERVER_WAIT = 15.0  # seconds for a fresh headless server to answer
 HINT = 'start the team with `tmv up` inside herdr, or run `tmv` in a terminal'
+MISSING = "herdr isn't installed, so the team can't start; install it (README: Install) and run `tmv` again"
 
 
 @dataclass
@@ -41,6 +42,11 @@ class Plan:
         if not self.server:
             return "herdr isn't running. Start herdr and the team?"
         return "The team isn't running in herdr. Open the team in herdr?"
+
+
+def installed() -> bool:
+    """herdr is on PATH. Without it there is nothing to start, so nothing to ask."""
+    return shutil.which('herdr') is not None
 
 
 def server_running(project: Path) -> bool:

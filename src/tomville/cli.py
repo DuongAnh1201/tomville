@@ -682,6 +682,9 @@ def offer_herdr_start(project: Path, settings: OfficeSettings) -> str:
     """Plain `tmv` in a normal terminal: bring herdr and the team back, then attach (#243)."""
     from tomville.core import launch
 
+    if not launch.installed():
+        print(f'tomville: {launch.MISSING}', file=sys.stderr)
+        return ''  # the offline office, as before #243
     current = launch.plan(project, settings)
     if current.team:
         return ''  # the team runs: today's office in this terminal
