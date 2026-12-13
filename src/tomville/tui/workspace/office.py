@@ -181,21 +181,20 @@ class WorkspaceOfficeView(OfficeView):
                     and not any(_overlap(box, other) for other in used + sprites)
                     and not any((cx, y) in self._blocked or (cx, y) in taken for cx in range(x, x + width)))
 
+        def spots(a: Appearance, width: int) -> list[tuple[int, int]]:
+            """Beside, centred above or below, then above or below flush with either edge (#227: near a wall)."""
+            return [(a.x + 2, a.y), (a.x + 1 - width // 2, a.y - 1), (a.x + 1 - width // 2, a.y + 1), (a.x - width, a.y),
+                    (a.x, a.y - 1), (a.x, a.y + 1), (a.x + 2 - width, a.y - 1), (a.x + 2 - width, a.y + 1)]
+
         placed: dict[str, tuple[str, int, int]] = {}
         for a in apps:
-            full, width = a.label, cell_len(a.label)
-            for x, y in ((a.x + 2, a.y), (a.x + 1 - width // 2, a.y - 1), (a.x + 1 - width // 2, a.y + 1),
-                         (a.x - width, a.y)):
-                if fits(x, y, full):
-                    used.append((x, y, width, 1))
-                    placed[a.name] = (full, x, y)
+            for text in (a.label, short_label(a.name)):
+                width = cell_len(text)
+                spot = next(((x, y) for x, y in spots(a, width) if fits(x, y, text)), None)
+                if spot is not None:
+                    used.append((*spot, width, 1))
+                    placed[a.name] = (text, *spot)
                     break
-            else:
-                short = short_label(a.name)
-                x, y = a.x + 1 - cell_len(short) // 2, a.y + 1
-                if fits(x, y, short):
-                    used.append((x, y, cell_len(short), 1))
-                    placed[a.name] = (short, x, y)
         return placed
 
     # --- clicks ---------------------------------------------------------------------------------
