@@ -264,6 +264,7 @@ def test_bare_tomville_offers_new_in_a_project_without_a_ville(tmp_path, monkeyp
     monkeypatch.setattr('sys.stdin.isatty', lambda: True)
     monkeypatch.setattr('sys.stdout.isatty', lambda: True)
     answers = iter(['yes', 'Offered', 'lead', 'claude', 'codex1', '', '', '', '', 'worktree', 'no', 'cat', 'dog', 'tasks-md', '60', 'yes', 'no', 'no'])
+    monkeypatch.setattr('tomville.core.launch.installed', lambda: False)  # like CI: no herdr, so no start question
     monkeypatch.setattr('builtins.input', lambda text: next(answers))
     assert main(['-C', str(tmp_path)]) == 0
     assert ville.has_ville(tmp_path) and started[0].name == 'Offered'
