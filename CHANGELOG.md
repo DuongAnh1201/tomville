@@ -2,7 +2,7 @@
 
 ## 1.1.0 (2026-12-13)
 
-**Manage your team after `tmv new`.** Add, remove and reassign agents with one command each, instead of editing the ville by hand. Plain `tmv` in a normal terminal now brings herdr and the whole team back. Tomville is now Apache 2.0 licensed. Tested with herdr 0.9.5, Python 3.11 and 3.13, on macOS and Ubuntu.
+**Manage your team after `tmv new`.** Add, remove and reassign agents with one command each, instead of editing the ville by hand. `tmv down` now closes the team and herdr, and plain `tmv` in a normal terminal brings everyone back. Tomville is now Apache 2.0 licensed. Tested with herdr 0.9.5, Python 3.11 and 3.13, on macOS and Ubuntu.
 
 ### 👥 Team commands
 
@@ -15,6 +15,14 @@
 ### ▶️ Start from a normal terminal
 
 - **Plain `tmv` outside herdr** asks "herdr isn't running. Start herdr and the team?" Yes starts herdr, opens a workspace for the project (or reuses this ville's), runs `tmv up` there and attaches you. `[team] autostart = "yes"` skips the question, `"no"` turns it off. Without herdr installed it asks nothing and prints how to install it. Agents start fresh: their work stays in files, branches and issues (#243).
+
+### ⏹ Close everything with `tmv down`
+
+- **`tmv down` now closes the whole team and herdr**, back to a normal terminal. It shows each agent with its status, the office and Telegram tabs, and whether herdr closes, then asks `Close the team and herdr? [y/N]` (`--yes` without a terminal). It stops workers, then the secretary, then the lead, and quits herdr last, but only when nothing else is open in it; otherwise it closes only this project's tabs and says what keeps herdr open. Settings, `AGENTS.md`, notes and worktrees are untouched, so the next plain `tmv` brings everyone back (#242).
+- **Busy agents are refused.** If an agent is working or waiting for an answer, nothing is stopped; `--force` closes anyway. Statuses are checked again after you answer.
+- **Only this project's agents.** Agents are matched by the pane Tomville recorded, never by name, so another project's agent with the same name is never stopped.
+- **`tmv down --office`** closes only the office (the old default). **`tmv down NAME`** now asks first, refuses while the agent is busy, and says when an agent wasn't started by Tomville. `--agents` still works for scripts.
+- **With herdr off,** `tmv remove` and moving the lead with `tmv role` still work: when herdr clearly isn't running, nobody can be busy (#242).
 
 ### 🩺 Doctor
 
