@@ -7,7 +7,7 @@ The project has two parts:
 | Part | What | Team shapes |
 | --- | --- | --- |
 | **1. Fundamentals** | Everything needed for a real, usable office: live herdr data, movement, sprites, messages, CLI, install | Lead + workers, pipeline |
-| **2. More shapes and polish** | The other team shapes, custom pets, themes, publishing, web UI | Pair/reviewer, fan-out, peer group, across machines |
+| **2. More shapes and polish** | The other team shapes, custom pets, themes, publishing, web UI, running without herdr | Pair/reviewer, fan-out, peer group, across machines |
 
 Part 2 starts only after Part 1 is done.
 
@@ -351,10 +351,29 @@ Tom works on docs in one menu-driven app instead of typing `tmv doc` commands. `
 
 ---
 
+## M24 · Run without herdr
+
+Tomville runs without herdr (Tom, 2026-12-13, #250). Today herdr is the only runtime: Tomville calls 28 herdr commands (pinned in `core/herdr_cli.py`) from 16 source files, and reads live agent status from herdr's event socket. This milestone puts herdr behind a runtime interface, as the board already is (`[board] source`), takes agent status from Tomville's own hooks, adds a second runtime, and then lets setup choose. herdr stays supported. Decisions: [idea.md](idea.md#run-without-herdr-m24).
+
+- [ ] Runtime interface in `core/runtime/`, chosen by `[runtime] backend` (default `herdr`): workspaces, tabs and panes (list, create, split, close, run a command, read output, shell-prompt check); agents (start, list, prompt, send keys, focus, rename); a live status stream; and the runtime itself (status, start, stop, attach). herdr's code moves behind it with **no behaviour change**: `core/herdr_cli.py` stays the herdr backend's contract, every other file calls the interface, and the full test suite passes unchanged
+- [ ] A fake runtime for tests, and shared contract tests that every backend must pass (recorded herdr JSON for the herdr backend)
+- [ ] Agent status from Tomville's hooks: the hooks installed for each CLI (M17) write working / waiting for an answer / idle / done into the event stream; the office, `tmv status`, `tmv agent list`, `tmv down` and Needs Attention use it when the runtime has no status of its own; CLIs without hooks show `unknown`
+- [ ] Messages without herdr: `tmv send`, the first prompt from `tmv up`, the lead's notices and Telegram replies go through the runtime's prompt call
+- [ ] A second runtime backend (Tom's choice: tmux or a runtime built into Tomville), passing the contract tests
+- [ ] `tmv new` asks which runtime (only the installed ones), `tmv doctor` checks the chosen one, and `tmv up`, `tmv down` and plain `tmv` work with it; README and `idea.md` updated
+- [ ] Later, after Tom's go: native Windows on the built-in runtime (M22 waits on herdr today), and a status fallback for CLIs without hooks
+
+**Check:**
+- **herdr unchanged:** with `[runtime] backend = "herdr"`, the full suite passes and a live `tmv up` → `tmv` → `tmv send` → `tmv down` works exactly as in 1.1.0.
+- **Without herdr:** on a machine where herdr isn't installed, a scratch project with a lead, two workers and a secretary on the new runtime: `tmv new` → `tmv up` starts everyone in their worktrees with their first prompt; the office shows live statuses from hooks (a worker turns *working*, then *waiting for an answer* on a permission prompt, then *idle*); `tmv send` and a Telegram reply reach the right agent; `tmv agent add`, `tmv remove`, `tmv role` and `tmv team delete` work; `tmv down` closes everything, and plain `tmv` brings the team back.
+
+---
+
 ## Changes
 
 Notes about changes to the plan, newest first.
 
+- 2026-12-13: M24 Run without herdr added at Tom's decision (#250): herdr becomes one runtime behind an interface, agent status comes from Tomville's hooks, and a second runtime is added; herdr stays supported and the default until the new runtime passes the Check. This updates idea.md's "builds on top of herdr" decision. M22 (Windows, PR #201) and M23 (multi-agent teams, PR #215) are still open PRs.
 - 2026-12-13: Version 1.1.0, Tom's decision: team commands `tmv agent add` / `agent list` (#234), `tmv remove` (#235), `tmv role` (#238), `tmv team delete` (#236), `tmv down` closing the team and herdr (#242), plain `tmv` starting herdr and the team from a normal terminal (#243), doctor warnings about external worktrees (#198) and the Apache 2.0 license (#232). Details: `CHANGELOG.md`.
 - 2026-12-07: License changed from MIT to Apache 2.0 (Tom's decision, #232). Versions up to 1.0.0 stay MIT; the MIT notice is kept in `NOTICE`. The M8 "Licence chosen (MIT)" task above is history.
 - 2026-12-06: Version 1.0.0 (#195), Tom's decision: PyPI release planned for 2026-12-06, 08:00 PST, after 0.3.0. It ships M19's timeline and Attention, M20's Workspace UI option, four rooms and agent colours, M21's Docs app, CLI profiles and hooks for every agent kind (M17), and worker checkouts inside the project (#196, #197, #217). Pipeline setup (#212) and Windows (M22) come later. Details: `CHANGELOG.md`.

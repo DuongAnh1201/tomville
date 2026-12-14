@@ -12,6 +12,8 @@ A retro game view of an agent team, in the terminal. Each agent (Claude, Codex, 
 
 Why not build a new herdr: real terminals inside panes, persistent sessions, agent detection and the Claude/Codex integrations are months of work, harder still under Termux PRoot. Building on top, all of that is free and the two days go to the part that is ours: the office, pets, board and animations.
 
+**Update (Tom, 2026-12-13, #250):** Tomville will run without herdr in the near future. herdr stays a supported runtime, but stops being the only one. See [Run without herdr (M24)](#run-without-herdr-m24).
+
 ## Name and command
 
 | | Value |
@@ -280,6 +282,15 @@ Decided with Tom on 2026-12-04 (#126). Tom wants to work on docs without typing 
 - Project docs follow the PR rule: the app saves Tom's edit as a draft in `.tomville/doc-drafts/`; the lead applies it on a branch and opens the PR. Nothing is written to `main`.
 - Later: open the same app from the office.
 
+## Run without herdr (M24)
+
+Tom, 2026-12-13 (#250). Building on top of herdr was right for the first two days and for 1.0: Tomville got real terminals, sessions, agent detection and integrations for free. Now Tomville should run without herdr, in the near future.
+
+- **herdr becomes one runtime, the way GitHub Issues is one board.** A runtime does what herdr does for Tomville today: workspaces, tabs and panes; starting an agent in a pane; sending it a prompt or keys; telling when a pane is back at its shell prompt; and reporting each agent's status. herdr's code moves behind that interface first, with no change in behaviour, so nothing breaks while the rest is built.
+- **Agent status comes from Tomville's own hooks.** Tomville already installs hooks for every CLI that has them (M17). Those hooks report working, waiting for an answer, idle and done, without herdr's agent detection. A CLI without hooks shows `unknown` until a later task adds a fallback.
+- **A second runtime proves it.** Which one is Tom's choice (open questions below): tmux, available on Linux, macOS, Termux and WSL; or a runtime built into Tomville, where Tomville runs each agent's terminal itself.
+- **Nothing changes for existing villes.** herdr stays the default until the new runtime passes the full Check; then `tmv new` offers the choice.
+
 ## Later updates
 
 Ideas saved for after the current plan. Not in any milestone yet.
@@ -304,3 +315,7 @@ Ideas saved for after the current plan. Not in any milestone yet.
 - Licence: MIT, or another?
 - Which default for `check_seconds` feels right on the tablet: 30 or 60?
 - Does Codex have a before-tool hook event (like Claude's `PreToolUse`) to log its direct `herdr agent prompt` calls?
+- **M24, the second runtime:** tmux (smaller; already on Linux, macOS, Termux and WSL; agents keep running when you close the terminal) or a runtime built into Tomville (Tomville runs each agent's terminal itself; the most work, but no other program to install, and the way to native Windows)? Lead's recommendation: tmux first, built-in later.
+- **M24, after the new runtime works:** keep herdr as a supported runtime (recommended), or drop it?
+- **M24, the default for new villes** once the new runtime passes its Check: herdr, the new runtime, or whichever is installed?
+- **M24, CLIs without hooks:** is `unknown` status enough, or should a fallback read the pane's output?
