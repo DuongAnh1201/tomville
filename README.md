@@ -823,6 +823,19 @@ uv tool install --force git+https://github.com/DuongAnh1201/tomville
 
 - **Update:** `uv tool upgrade tomville`, then `tmv setup` in each project with a ville. Close a running office and open it again (`q`, then `tmv`) so it runs the new version.
 - **Remove:** `uv tool uninstall tomville`. Settings in `~/.config/tomville/` and each project's `.tomville/` stay.
+
+### Remove Tomville from one project
+
+Run `tmv team delete` from a human terminal in the project, outside every agent pane (the lead included). It lists the recorded agents and app tabs to stop, every worktree file to delete, generated rules and local settings to clean, and what stays. Type the ville name exactly to proceed; `--yes` skips neither the terminal check nor this question.
+
+Doing/review issues, open PRs, working/blocked agents, dirty worktrees and unpublished work refuse deletion, with no override. Todo issues stay on GitHub and do not block. Unknown GitHub or herdr state also refuses; after `tmv down`, a confirmed stopped herdr server is fine. The checks run again after confirmation.
+
+Before stopping anything, Tomville saves a private `.tomville/` backup (including note edit history and worker checkouts) in `~/.config/tomville/backups/<ville>-<YYYYMMDD-HHMM>.tar.gz`; an existing backup is never overwritten. A failed backup stops deletion. Cleanup stops at the first failure and prints the remaining steps and backup path. It stops only agents in this ville’s recorded panes, closes its office and Telegram tabs, removes clean managed worker worktrees with normal Git removal, then removes `.tomville/`, generated AGENTS/CLAUDE blocks, state ignore entries, this ville’s Telegram token and lead-registry entry. Manual rules stay; empty/import-only rules files are removed. Herdr stays open so the terminal can finish cleanup.
+
+**`notes/` is never touched**, including `notes/timeline/`, which stays ignored. There is no notes-deletion option. Project code, Git history, branches, user settings and GitHub issues also stay. Labels stay unless `--delete-labels` is given: that removes only `agent:*`, keeping `status:*` and other labels. External worktrees stay. Symlinks into deletion targets or notes are refused rather than risking note loss.
+
+Shared Claude/Codex hooks stay while another registered ville uses them. Setup records dormant hook users in `~/.config/tomville/hook-users.json`; older running villes can also be found through `leads.json`. If none remain, a separate question asks you to confirm this was the last ville, including older unregistered villes. Decline to keep the hooks. Only exact Tomville hook commands are removed; other hooks and CLI configuration/trust stay. Run `tmv new` afterwards for a fresh ville.
+
 - A one-line `install.sh` like herdr's, and `tmv update` / `tmv uninstall`, are planned (see [Roadmap](#roadmap)).
 
 ### Files Tomville keeps out of git
@@ -850,7 +863,7 @@ Most ville state is in the project's git-ignored `.tomville/` (see above). User 
 
 | Path | What | When |
 | --- | --- | --- |
-| `~/.config/tomville/` | `settings.toml`, your sprites, `leads.json` (lead pane registry, mode 600), `telegram/<id>.toml` (bot token, mode 600) | Settings, Telegram setup, lead startup |
+| `~/.config/tomville/` | `settings.toml`, your sprites, `leads.json` (lead pane registry, mode 600), `hook-users.json` (projects sharing hook files), `backups/` (private team-deletion archives), `telegram/<id>.toml` (bot token, mode 600) | Settings, Telegram setup, lead startup |
 | `~/.claude/settings.json` | Five `tmv hook` entries (direct-prompt guard, Telegram questions and approvals). These are **global**: they run in every Claude Code session on the machine and do nothing outside a ville | `tmv new`, `tmv setup hook` |
 | `~/.codex/hooks.json` | Global Codex hooks (also used in every Codex session); inactive outside a ville. `CODEX_HOME` overrides the folder | `tmv new`, `tmv setup hook` |
 | `~/.codex/config.toml` | Codex owns configuration and hook trust hashes. Tomville does **not** write this file; you review/trust hooks in `/hooks` | Codex setup by the user |
@@ -936,6 +949,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `agent add [NAME]` | Add an agent; update ville settings, GitHub labels, hooks for a new kind, and the generated Team table; offer targeted startup | `--kind`, `--model`, `--place`, `--role`, `--pet`, `--color`, `--yes`, `--no-start` |
 | `agent list` | Read configured teammates and their live status, or unknown when offline | `--json` |
 | `remove NAME` | Remove a job-free non-lead agent after lead/human authorization and confirmation; keep branches, hooks and notes | `--yes`, `--delete-label` |
+| `team delete` | Human-only removal of this ville, after a private backup; `notes/` always stays | Typed ville name required even with `--yes`; `--delete-labels` removes only `agent:*` labels |
 | `role NAME ROLE` | Give an agent the `lead` (Tom only, from a terminal), `worker` or `secretary` role; update `ville.toml`, the generated Team table and secretary section, the lead registry, and offer to restart the agents concerned (see [Start your team](#start-your-team)) | `--yes`, `--email`, `--no-restart` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |
 | `down [NAME] [--office \| --agents] [--yes] [--force]` | Default (`--agents` is its old name): preview, confirm, stop this ville's agents (recorded panes only), the office and Telegram, then close herdr if nothing else runs in it; refused while an agent is busy unless `--force`; settings untouched; summary in `.tomville/last-down.json`. `--office`: close only the office. `NAME`: one agent `tmv up` started, after a question | |
