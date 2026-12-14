@@ -2,7 +2,7 @@
 
 ## 1.1.0 (2026-12-13)
 
-**Manage your team after `tmv new`.** Add, remove and reassign agents with one command each, instead of editing the ville by hand. `tmv down` now closes the team and herdr, and plain `tmv` in a normal terminal brings everyone back. Tomville is now Apache 2.0 licensed. Tested with herdr 0.9.5, Python 3.11 and 3.13, on macOS and Ubuntu.
+**Manage your team after `tmv new`.** Add, remove and reassign agents with one command each, instead of editing the ville by hand, or take Tomville out of a project. `tmv down` now closes the team and herdr, and plain `tmv` in a normal terminal brings everyone back. Tomville is now Apache 2.0 licensed. Tested with herdr 0.9.5, Python 3.11 and 3.13, on macOS and Ubuntu.
 
 ### 👥 Team commands
 
@@ -11,6 +11,8 @@
 - **A Team table in `AGENTS.md`.** The generated block now lists every agent with its kind, model, role and folder, so every agent knows the team. `tmv setup` refreshes it (#234).
 - **`tmv remove NAME`** takes an agent out of the team. It's refused while the agent has any job: open issues or PRs, working or waiting in herdr, uncommitted files or commits not on GitHub. The lead can't be removed until another agent is the lead. Only the lead or a person can run it. It asks first, stops the agent, removes its worktree, and keeps its branches, notes and history; the GitHub label stays unless you add `--delete-label` (#235).
 - **`tmv role NAME lead|worker|secretary`** reassigns roles. Moving the lead role is for a person only, from a terminal, and is refused while either lead is busy; the old lead becomes a worker in its own worktree. The secretary role can be moved or dropped by a person or the lead. It updates the ville, the Team table, the secretary rules and Telegram routing, tells the agents concerned and offers to restart them; `tmv doctor` warns until they have restarted (#238).
+
+- **`tmv team delete`** takes Tomville out of a project. Only a person can run it: from a terminal, outside every agent pane, after typing the ville name (`--yes` can't skip either). It's refused while any agent has a job in progress (doing or review issues, open PRs, busy agents, uncommitted or unpushed work); todo issues don't block it. It writes a private backup of `.tomville/` to `~/.config/tomville/backups/` first, then stops the team, removes the worker worktrees, deletes `.tomville/` and removes the generated rules and ignore entries. **`notes/` is never touched**, `/notes/timeline/` stays ignored, and code, git history, branches, user settings and GitHub issues stay. The edit history of the notes lives in `.tomville/` and is in the backup. Shared hooks stay while another ville uses them; `--delete-labels` also deletes the `agent:*` labels (#236).
 
 ### ▶️ Start from a normal terminal
 

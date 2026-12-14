@@ -3,7 +3,7 @@
 2026-10-16 · Tom Nguyen
 
 **Status (2026-12-13):** **1.1.0** (see [CHANGELOG.md](CHANGELOG.md)). New since 1.0.0:
-- `tmv agent add` / `tmv agent list`, `tmv remove NAME` and `tmv role NAME lead|worker|secretary`: manage the team without editing the ville;
+- `tmv agent add` / `tmv agent list`, `tmv remove NAME`, `tmv role NAME lead|worker|secretary` and `tmv team delete`: manage the team without editing the ville;
 - a Team table in the generated `AGENTS.md` block;
 - `tmv down` closes the whole team and herdr; plain `tmv` in a normal terminal starts them again;
 - `tmv doctor` warns about worker worktrees outside the project;
