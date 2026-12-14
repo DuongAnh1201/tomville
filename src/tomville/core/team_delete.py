@@ -29,6 +29,22 @@ class Plan:
     state: dict[str, object]
 
 
+def safety_key(plan: Plan) -> tuple[object, ...]:
+    """Compare deletion inputs, excluding herdr's changing display/event metadata."""
+    agents: list[tuple[object, ...]] = []
+    for agent in plan.agents:
+        record = (agent.state['agents'].get(agent.name)
+                  or agent_removal.record_for(agent.state, agent.name, plan.settings.lead))
+        live = agent.live or {}
+        session = live.get('agent_session')
+        kind = live.get('agent') or (session.get('agent') if isinstance(session, dict) else None)
+        agents.append((agent.name, agent.jobs,
+                       (record.get('pane'), record.get('terminal'), record.get('kind')),
+                       (live.get('pane_id'), live.get('terminal_id'), kind, live.get('agent_status')),
+                       agent.worktree, agent.tip))
+    return plan.settings, agents, plan.edits, plan.token, plan.hooks
+
+
 def users_path() -> Path:
     return Path.home() / '.config/tomville/hook-users.json'
 
@@ -311,7 +327,7 @@ def delete(project: Path, *, terminal: bool, ask_name: Callable[[str], str],
         return 0
     # Repeat every check after human input; no --yes or force path exists.
     fresh = inspect(project, config)
-    if fresh != plan:
+    if safety_key(fresh) != safety_key(plan):
         raise ValueError('ville/team changed during confirmation; nothing changed, run team delete again')
     try:
         archive = backup(project, name)

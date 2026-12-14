@@ -383,3 +383,29 @@ def test_notes_directory_alias_of_config_is_refused(clean: Harness) -> None:
     (clean.project / 'notes/config-alias').symlink_to(ville.codex_hooks_path().parent, target_is_directory=True)
     with pytest.raises(ValueError, match='links to a deletion target'):
         run(clean)
+
+
+
+def test_display_metadata_changes_during_confirmation_allow_delete(clean: Harness) -> None:
+    before = hashes(clean.project / 'notes')
+    def answer(_: str) -> str:
+        for agent in clean.live:
+            agent['revision'] = int(agent.get('revision', 0)) + 1
+            agent['focused'] = not agent.get('focused', False)
+            agent['terminal_title'] = 'A refreshed title'
+        return 'Fixture Ville'
+    assert deletion.delete(clean.project, terminal=True, ask_name=answer, confirm_hooks=lambda _: False) == 0
+    assert not ville.has_ville(clean.project)
+    assert hashes(clean.project / 'notes') == before
+
+
+def test_agent_becoming_working_during_confirmation_refuses_delete(clean: Harness) -> None:
+    before = hashes(clean.project)
+    def answer(_: str) -> str:
+        clean.live[1]['agent_status'] = 'working'
+        return 'Fixture Ville'
+    with pytest.raises(ValueError, match='herdr reports working'):
+        deletion.delete(clean.project, terminal=True, ask_name=answer, confirm_hooks=lambda _: False)
+    assert hashes(clean.project) == before
+    assert not (Path.home() / '.config/tomville/backups').exists()
+    assert not any(c[:3] in (['herdr', 'agent', 'prompt'], ['herdr', 'pane', 'close']) for c in clean.commands)
