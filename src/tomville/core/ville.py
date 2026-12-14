@@ -565,6 +565,9 @@ def install_team_hooks(settings: OfficeSettings, claude_settings: Path,
             if probe.cleanup(target, project):
                 say(f'hook: removed leftover record-only probe hooks in {target}')
             say(f'hook: {install_hooks(target, kinds)} in {target}')
+            if project is not None:
+                from tomville.core.team_delete import register_hooks
+                register_hooks(project, target)
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             failed += 1
             say(f'hook: FAILED: {exc}')

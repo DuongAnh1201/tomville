@@ -28,6 +28,7 @@ def reject_repo_ville(monkeypatch):
 @pytest.fixture(autouse=True)
 def isolate_hook_homes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Hook setup tests must never read or write the real Claude/Codex configuration."""
+    monkeypatch.setenv('HOME', str(tmp_path / 'home'))
     monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(tmp_path / 'claude-config'))
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex-config'))
 

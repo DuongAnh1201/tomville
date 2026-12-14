@@ -72,21 +72,21 @@ def herdr_snapshot(project: Path) -> tuple[list[dict[str, object]], list[dict[st
         raise
 
 
-def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
+def inspect(project: Path, settings: OfficeSettings, name: str, *, deleting_team: bool = False) -> Plan:
     """All reads and validation happen here; inability to complete a check refuses removal."""
     if not ville.has_ville(project):
         raise ValueError('no ville in this project; run tmv new first')
-    if settings.team != 'lead' or name in settings.stages:
+    if not deleting_team and (settings.team != 'lead' or name in settings.stages):
         raise ValueError('cannot remove a pipeline stage; pipeline setup is tracked in #212')
     if settings.demo:
         raise ValueError('remove cannot change a demo team')
     if not re.fullmatch(r'[A-Za-z0-9_-]+', name):
         raise ValueError('invalid agent name: use letters, digits, - and _')
-    if name == settings.lead:
+    if name == settings.lead and not deleting_team:
         raise ValueError(f'{name} is the lead; give the lead role to another agent first')
     if name not in settings.agents:
         raise ValueError(f"{name} isn't in the ville")
-    if name not in read_toml(ville.ville_path(project)).get('agents', {}):
+    if not deleting_team and name not in read_toml(ville.ville_path(project)).get('agents', {}):
         raise ValueError(f'{name} is inherited from user settings; remove that definition there first')
     try:
         state = team.load_state(project)
@@ -100,6 +100,12 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
         lead_records = ([record_for(state, settings.lead, settings.lead), state['agents'].get(settings.lead, {})]
                         if settings.lead else [])
         authority_error = 'only the lead pane or a human may remove an agent; workers and the secretary cannot'
+        if deleting_team and caller_pane:
+            recorded = [*state['agents'].values(), *lead_records]
+            pane = next((p for p in panes if p['pane_id'] == caller_pane), None)
+            if (caller is not None or any(r.get('pane') == caller_pane for r in recorded)
+                    or (pane and (pane.get('agent') or pane.get('agent_session')))):
+                raise ValueError('team delete is human only; run it from a normal terminal, outside every agent pane')
         if caller is not None:
             if not any(matches(caller, record, settings.lead) for record in lead_records):
                 raise ValueError(authority_error)
@@ -169,11 +175,13 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
             repo = info['nameWithOwner']
         if not isinstance(repo, str) or not re.fullmatch(r'[^/\s]+/[^/\s]+', repo):
             raise ValueError('cannot identify GitHub repository')
-        issues = gh(project, repo, 'issue', 'list', '--state', 'open', '--label', f'agent:{name}', '--limit', '1000', '--json', 'number,title')
+        issues = gh(project, repo, 'issue', 'list', '--state', 'open', '--label', f'agent:{name}', '--limit', '1000', '--json', 'number,title,labels' if deleting_team else 'number,title')
         prs = gh(project, repo, 'pr', 'list', '--state', 'open', '--limit', '1000', '--json', 'number,title,headRefName,labels')
         if not isinstance(issues, list) or not isinstance(prs, list):
             raise ValueError('invalid GitHub job list')
         for issue in issues:
+            if deleting_team and not any(label['name'] in ('status:doing', 'status:review') for label in issue['labels']):
+                continue
             jobs.append(f"open issue #{issue['number']}: {issue['title']}")
         for pr in prs:
             if pr['headRefName'] in branches or any(label['name'] == f'agent:{name}' for label in pr['labels']):
@@ -193,7 +201,7 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
         try:
             board = TasksMarkdownBoard(project / ('TASKS.md' if settings.source == 'tasks-md' else settings.source))
             jobs.extend(f'open task {card.id}: {card.title}' for card in board.fetch()
-                        if card.agent == name and card.column != 'done')
+                        if card.agent == name and card.column not in (('todo', 'done') if deleting_team else ('done',)))
         except BoardUnavailable as exc:
             jobs.append(f'cannot check local task jobs: {exc}')
     # GitHub checks may take time: decide activity from a fresh herdr snapshot.
@@ -235,7 +243,8 @@ def inspect(project: Path, settings: OfficeSettings, name: str) -> Plan:
     data.get('pets', {}).pop(name, None)
     if 'telegram' in data and 'from' in data['telegram']:
         data['telegram']['from'] = [who for who in data['telegram']['from'] if who != name]
-    settings_from_data(data)
+    if not deleting_team:
+        settings_from_data(data)
     return Plan(name, data, state, live, owned, worktree if worktree.exists() else None, tip, repo, jobs, stopped)
 
 

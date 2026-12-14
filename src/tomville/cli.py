@@ -47,6 +47,13 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument('-V', '--version', action='version', version=f'tomville {__version__}')
     common_options(parser)
     commands = parser.add_subparsers(dest='command')
+    team_group = commands.add_parser('team', help='manage this project’s team')
+    common_options(team_group)
+    team_commands = team_group.add_subparsers(dest='team_command', required=True)
+    team_delete = team_commands.add_parser('delete', help='human-only removal of this ville; notes stay')
+    common_options(team_delete)
+    team_delete.add_argument('--yes', action='store_true', help='does not skip the terminal or typed-name confirmation')
+    team_delete.add_argument('--delete-labels', action='store_true', help='also delete agent:* labels; keep status labels')
     remove = commands.add_parser('remove', help='remove a job-free agent from a lead team')
     common_options(remove)
     remove.add_argument('name')
@@ -479,7 +486,7 @@ def gitignore_step(args: argparse.Namespace) -> list[str]:
 
 # Commands that use a ville: refused in the home folder and outside a git repository (#197).
 VILLE_COMMANDS = frozenset({None, 'up', 'down', 'status', 'task', 'send', 'watch', 'doc', 'setup', 'new',
-                            'timeline', 'telegram', 'reply', 'remove', 'role'})
+                            'timeline', 'telegram', 'reply', 'remove', 'role', 'team'})
 HOME_REFUSAL = '~ is your home folder; run tmv inside a project (a git repository)'
 
 
@@ -825,6 +832,15 @@ def main(argv: list[str] | None = None) -> int:
         if args.verbose:
             print(f'Project: {project} · Settings: {config_path(args.config)}', file=sys.stderr)
         check_project(args.command, project, settings.demo)
+        if args.command == 'team':
+            if settings.demo:
+                raise ValueError('team delete cannot change a demo ville')
+            from tomville.core import team_delete
+            def confirm_hooks(question: str) -> bool:
+                return input(question + ' [y/N] ').strip().lower() in ('y', 'yes')
+            return team_delete.delete(project, terminal=sys.stdin.isatty() and sys.stdout.isatty(),
+                                      ask_name=input, confirm_hooks=confirm_hooks, config=args.config,
+                                      delete_labels=args.delete_labels)
         if args.command == 'remove':
             return remove_command(args, project, settings)
         if args.command == 'agent':
