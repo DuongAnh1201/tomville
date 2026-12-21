@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.models import Card, Column
@@ -28,7 +29,7 @@ class TasksMarkdownBoard:
             for line in self.path.read_text().splitlines():
                 if not line.strip().startswith('|'):
                     continue
-                cells = [c.strip() for c in line.strip().strip('|').split('|')]
+                cells = [c.strip().replace('\\|', '|') for c in re.split(r'(?<!\\)\|', line.strip().strip('|'))]
                 if headers is None:
                     headers = [c.lower() for c in cells]
                     if not {'id', 'title', 'status', 'agent'} <= set(headers):

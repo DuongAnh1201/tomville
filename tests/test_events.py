@@ -72,6 +72,14 @@ def test_offline_retains_cards_and_recovers(tmp_path):
     assert reader.update_board() == [CardRemoved('T1')]
 
 
+def test_tasks_md_reads_escaped_pipes_in_a_title(tmp_path):
+    (tmp_path / 'TASKS.md').write_text(
+        '| id | title | status | agent |\n| --- | --- | --- | --- |\n'
+        '| T1 | Fix A \\| B | todo | codex1 |\n| T2 | Other | todo | - |\n')
+    cards = TasksMarkdownBoard(tmp_path / 'TASKS.md').fetch()
+    assert [(c.id, c.title, c.agent) for c in cards] == [('T1', 'Fix A | B', 'codex1'), ('T2', 'Other', None)]
+
+
 def test_settings_precedence_and_validation(tmp_path, monkeypatch):
     config = tmp_path / 'settings.toml'
     config.write_text('[board]\nsource="tasks-md"\ncheck_seconds=30\n')
