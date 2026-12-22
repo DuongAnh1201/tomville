@@ -72,12 +72,28 @@ def test_offline_retains_cards_and_recovers(tmp_path):
     assert reader.update_board() == [CardRemoved('T1')]
 
 
-def test_tasks_md_reads_escaped_pipes_in_a_title(tmp_path):
+def test_tasks_md_reads_escaped_pipes_in_a_title(tmp_path: Path) -> None:
     (tmp_path / 'TASKS.md').write_text(
         '| id | title | status | agent |\n| --- | --- | --- | --- |\n'
         '| T1 | Fix A \\| B | todo | codex1 |\n| T2 | Other | todo | - |\n')
     cards = TasksMarkdownBoard(tmp_path / 'TASKS.md').fetch()
     assert [(c.id, c.title, c.agent) for c in cards] == [('T1', 'Fix A | B', 'codex1'), ('T2', 'Other', None)]
+
+
+@pytest.mark.parametrize('closing', ['', '|'])
+def test_tasks_md_preserves_final_escaped_pipe(tmp_path: Path, closing: str) -> None:
+    path = tmp_path / 'TASKS.md'
+    path.write_text('| id | agent | status | title |\n| --- | --- | --- | --- |\n'
+                    f'| T1 | codex1 | todo | Fix A \\|{closing}\n')
+    assert TasksMarkdownBoard(path).fetch()[0].title == 'Fix A |'
+
+
+def test_tasks_md_rejects_an_extra_column_after_an_escaped_pipe(tmp_path: Path) -> None:
+    path = tmp_path / 'TASKS.md'
+    path.write_text('| id | title | status | agent |\n| --- | --- | --- | --- |\n'
+                    '| T1 | Fix A \\| B | todo | codex1 ||\n')
+    with pytest.raises(BoardUnavailable):
+        TasksMarkdownBoard(path).fetch()
 
 
 def test_settings_precedence_and_validation(tmp_path, monkeypatch):
