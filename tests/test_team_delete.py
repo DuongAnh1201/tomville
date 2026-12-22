@@ -21,6 +21,9 @@ def clean(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Harness:
     monkeypatch.setattr(deletion, 'run_command', agent_removal.run_command)
     monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(h.project.parent / 'claude-config'))
     monkeypatch.setenv('CODEX_HOME', str(h.project.parent / 'codex-config'))
+    # Disable background git housekeeping so auto-gc/maintenance cannot race with snapshot().
+    git(h.project, 'config', 'maintenance.auto', 'false')
+    git(h.project, 'config', 'gc.auto', '0')
     # The Check requires two worker worktrees, not just the removal fixture's one.
     git(h.project, 'worktree', 'add', str(team.worktree_path(h.project, 'w1')), '-b', 'w1')
     git(h.project, 'push', 'origin', 'w1')
@@ -43,8 +46,20 @@ def clean(h: Harness, monkeypatch: pytest.MonkeyPatch) -> Harness:
     return h
 
 
+def _is_git_housekeeping(rel: Path) -> bool:
+    """Exclude git's internal object store and lock files from project snapshots."""
+    parts = rel.parts
+    if not parts or parts[0] != '.git':
+        return False
+    return parts[:2] == ('.git', 'objects') or rel.suffix == '.lock'
+
+
 def hashes(root: Path) -> dict[str, str]:
-    return {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in root.rglob('*') if p.is_file()}
+    return {
+        str(rel): hashlib.sha256(p.read_bytes()).hexdigest()
+        for p in root.rglob('*')
+        if not _is_git_housekeeping(rel := p.relative_to(root)) and p.is_file()
+    }
 
 
 def snapshot(h: Harness) -> tuple[dict[str, str], list[dict[str, object]], list[dict[str, object]]]:
