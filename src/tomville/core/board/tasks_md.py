@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from tomville.core.board.base import BoardUnavailable
 from tomville.core.models import Card, Column
@@ -26,9 +27,13 @@ class TasksMarkdownBoard:
             categories: dict[str, str] = {}
             headers = None
             for line in self.path.read_text().splitlines():
-                if not line.strip().startswith('|'):
+                line = line.strip()
+                if not line.startswith('|'):
                     continue
-                cells = [c.strip() for c in line.strip().strip('|').split('|')]
+                cells = re.split(r'(?<!\\)\|', line[1:])
+                if cells[-1] == '':  # An unescaped closing pipe is the table border.
+                    cells.pop()
+                cells = [c.strip().replace('\\|', '|') for c in cells]
                 if headers is None:
                     headers = [c.lower() for c in cells]
                     if not {'id', 'title', 'status', 'agent'} <= set(headers):
