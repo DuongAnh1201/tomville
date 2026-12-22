@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-from tomville.core import docs, drafts
+from tomville.core import docs, drafts, worktrees
 from tomville.core.settings import OfficeSettings
 from tomville.core.commands import run_command
 from tomville.core.ville import github_repo
@@ -17,7 +17,7 @@ STATE = Path('.tomville/watch.json')
 DOC_STATE = Path('.tomville/watch-docs.json')
 ISSUE_FIELDS = 'number,title,state,url,author,updatedAt,labels,assignees'
 PR_FIELDS = ('number,title,state,url,author,updatedAt,labels,isCrossRepository,'
-             'headRepositoryOwner,reviewRequests,reviews,reviewDecision,statusCheckRollup')
+             'headRepositoryOwner,headRefName,headRefOid,reviewRequests,reviews,reviewDecision,statusCheckRollup')
 
 
 def ci_state(checks):
@@ -65,6 +65,8 @@ def normalize(row, kind, repo):
             reviews.append(dict(id=review.get('id') or f'{reviewer}:{submitted}', author=reviewer,
                                 state=state, submitted_at=submitted))
         item.update(ci=ci_state(row.get('statusCheckRollup') or []),
+                    head_branch=row.get('headRefName', '') or '',
+                    head_oid=row.get('headRefOid', '') or '',
                     requests=names(row.get('reviewRequests') or []),
                     reviews=sorted(reviews, key=lambda r: (r['id'], r['state'])),
                     decision=row.get('reviewDecision', ''))
@@ -149,7 +151,7 @@ def changes(previous, current):
                     events.append(('ci_' + item['ci'], ''))
             # Also surface edits, labels/assignments and comment activity. Ignore
             # pending CI alone: the actionable red/green result gets its own event.
-            ignored = {'ci', 'reviews', 'requests', 'decision'}
+            ignored = {'ci', 'reviews', 'requests', 'decision', 'head_branch', 'head_oid'}
             if not events and {k: v for k, v in item.items() if k not in ignored} != {k: v for k, v in old.items() if k not in ignored}:
                 events.append(('changed', ''))
         found.extend(dict(item, action=action, detail=detail) for action, detail in events)
@@ -190,7 +192,50 @@ def doc_changes(project: Path, settings: OfficeSettings, *, me: str | None = Non
             + [entry for entry in saved if entry['who'] != me])
 
 
+def worktree_followups(project: Path, settings: OfficeSettings, found: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Return watch hints (or auto-prune results) for extra worktrees on newly merged PR branches."""
+    if settings.worktrees_prune == 'never':
+        return []
+    merged_prs = [change for change in found if change.get('kind') == 'pr' and change.get('action') == 'merged']
+    if not merged_prs:
+        return []
+    merged_branches = {str(change.get('head_branch') or '') for change in merged_prs if change.get('head_branch')}
+    merged_numbers = {change['number'] for change in merged_prs if isinstance(change.get('number'), int)}
+    try:
+        entries = worktrees.find_worktrees(project, settings)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    extra: list[dict[str, object]] = []
+    for entry in entries:
+        if not entry.merged or entry.kind in ('main', 'agent'):
+            continue
+        matches_branch = bool(entry.branch and entry.branch in merged_branches)
+        matches_pr = entry.pr is not None and entry.pr in merged_numbers
+        if not (matches_branch or matches_pr):
+            continue
+        if settings.worktrees_prune == 'auto' and entry.removable:
+            ok, message = worktrees.remove_worktree(project, entry)
+            if ok:
+                extra.append({
+                    'kind': 'worktree', 'action': 'pruned', 'path': str(entry.path),
+                    'branch': entry.branch, 'pr': entry.pr, 'message': message,
+                })
+                continue
+        extra.append({
+            'kind': 'worktree', 'action': 'prune_hint', 'path': str(entry.path),
+            'branch': entry.branch, 'pr': entry.pr, 'removable': entry.removable, 'reason': entry.reason,
+        })
+    return extra
+
+
 def format_change(change: dict[str, object]) -> str:
+    if change['kind'] == 'worktree':
+        if change.get('action') == 'pruned':
+            pr_note = f" (PR #{change['pr']} merged)" if change.get('pr') is not None else ''
+            line = f"Removed worktree {change['path']} and branch {change['branch']}{pr_note}"
+        else:
+            line = f"Worktree {change['path']} is on merged branch {change['branch']}: tmv worktree prune"
+        return ' '.join(re.sub(r'[\x00-\x1f\x7f-\x9f]', ' ', line).split())
     if change['kind'] == 'draft':
         return drafts.change_line(change)
     if change['kind'] == 'doc':
@@ -241,7 +286,7 @@ def run(project, settings, *, limit=1000, sleep=time.sleep, clock=time.monotonic
             save_state(project, repo, retained)
             previous = retained
             if found:
-                return found
+                return found + worktree_followups(project, settings, found)
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             stamp = datetime.now(timezone.utc).isoformat(timespec='seconds')
             print(f'{stamp} tmv watch: {" ".join(str(exc).split())}', file=sys.stderr, flush=True)

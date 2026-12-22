@@ -8,6 +8,7 @@ import tomllib
 
 
 UI_CHOICES = ('classic', 'workspace')
+PRUNE_CHOICES = ('ask', 'auto', 'never')
 
 
 @dataclass
@@ -130,6 +131,7 @@ class OfficeSettings(ReaderSettings):
     telegram: dict = None
     docs_roots: tuple[str, ...] = ('.', 'notes')
     docs_keep: int = 50
+    worktrees_prune: str = 'ask'
     start_timeout: float = DEFAULT_START_TIMEOUT
 
     def __post_init__(self) -> None:
@@ -146,7 +148,7 @@ class OfficeSettings(ReaderSettings):
         self.telegram = telegram_settings(self.telegram or {})
         if isinstance(self.start_timeout, bool) or not 0 < self.start_timeout <= 300:
             raise ValueError('start_timeout must be between 0 and 300 seconds')
-        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline'), 'ui': UI_CHOICES}.items():
+        for key, choices in {'fps': (5, 10, 15, 30), 'style': ('emoji', 'ascii', 'blocks'), 'theme': ('night', 'game-boy', 'green-screen'), 'layout': ('auto', 'landscape', 'portrait'), 'team': ('lead', 'pipeline'), 'ui': UI_CHOICES, 'worktrees_prune': PRUNE_CHOICES}.items():
             if getattr(self, key) not in choices:
                 raise ValueError(f'{key} must be one of {choices}')
         if isinstance(self.fps, bool) or not isinstance(self.fps, int):
@@ -196,7 +198,7 @@ def merge_settings(base, updates):
 
 
 def settings_from_data(data: dict[str, object]) -> OfficeSettings:
-    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis', 'categories', 'timeline'):
+    for key in ('board', 'team', 'pets', 'agents', 'telegram', 'docs', 'clis', 'categories', 'timeline', 'worktrees'):
         if not isinstance(data.get(key, {}), dict):
             raise ValueError(f'{key} must be a TOML table')
     board = data.get('board', {})
@@ -216,6 +218,10 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
         raise ValueError('docs allows only roots (a non-empty array of folders) and keep_versions')
     if isinstance(keep, bool) or not isinstance(keep, int) or keep < 1:
         raise ValueError('docs.keep_versions must be a whole number, at least 1')
+    worktrees = data.get('worktrees', {})
+    prune = worktrees.get('prune', 'ask')
+    if set(worktrees) - {'prune'} or not isinstance(prune, str) or prune not in PRUNE_CHOICES:
+        raise ValueError(f'worktrees.prune must be one of {PRUNE_CHOICES}')
     return OfficeSettings(
         name=data.get('name', ''), watch=board.get('watch', False), source=board.get('source', 'github'), repo=board.get('repo', ''),
         check_seconds=float(board.get('check_seconds', 60)), poll_seconds=float(data.get('poll_seconds', 1)),
@@ -224,7 +230,7 @@ def settings_from_data(data: dict[str, object]) -> OfficeSettings:
         stages=tuple(team.get('stages', [])), pets=data.get('pets', {}),
         demo=data.get('demo', False), still=data.get('still', False),
         timeline=data.get('timeline', {}), work_categories=data.get('work_categories', False), categories=data.get('categories', {}),
-        docs_roots=tuple(roots), docs_keep=keep, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), clis=data.get('clis', {}), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
+        docs_roots=tuple(roots), docs_keep=keep, worktrees_prune=prune, telegram=data.get('telegram', {}), agents=agent_specs(data.get('agents', {})), clis=data.get('clis', {}), start_timeout=float(data.get('start_timeout', DEFAULT_START_TIMEOUT)),
     )
 
 
@@ -280,7 +286,7 @@ def set_key(data, key, value):
 def write_config_value(path: Path, key: str, text: str) -> object:
     import tomli_w
 
-    known = {'fps', 'style', 'theme', 'layout', 'ui', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'team.autostart', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown'}
+    known = {'fps', 'style', 'theme', 'layout', 'ui', 'poll_seconds', 'demo', 'still', 'work_categories', 'start_timeout', 'board.source', 'board.repo', 'board.check_seconds', 'board.watch', 'team.shape', 'team.lead', 'team.stages', 'team.autostart', 'docs.roots', 'docs.keep_versions', 'timeline.keep_days', 'timeline.markdown', 'worktrees.prune'}
     pet_key = key.startswith('pets.') and len(key.split('.')) == 3 and key.split('.')[-1] in ('sprite', 'color')
     if key not in known and not pet_key:
         raise ValueError(f'unknown setting: {key}')

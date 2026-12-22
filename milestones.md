@@ -170,6 +170,7 @@ Done 2026-10-17 · PR #16, PR #21
 - [x] `tmv role NAME lead|worker|secretary`: the lead role moves by Tom only, refused while either lead is busy; ville, Team table, secretary section, lead registry, notices, restart offer and the doctor warning (#238; offline scratch Check passed, live restart Check pending)
 - [x] `tmv team delete`: human terminal and typed-name checks, reused job guards, private backup first, scoped stop and ordered cleanup, notes/history retained and shared-hook protection (#236; offline scratch Check passed, live stop Check pending)
 - [x] Doctor warns about external worktrees with branch/dirty state and bounded Git checks; README documents global files (#198; offline scratch Check passed)
+- [x] Ask to remove merged extra worktrees (`tmv worktree prune`, `tmv watch` hint, office Needs Attention dialog in both UIs, `[worktrees] prune = "ask" | "auto" | "never"`, `tmv doctor` check, rules and README) (#222; offline scratch Check passed)
 
 **Check:** fresh install → `tmv new` → `tmv` shows the real team in both shapes, end to end. Auto setup: in a fresh herdr session with no ville, `tmv up` and answers only → every agent in `tmv status`, workers in their own worktrees, office tab open; `tmv up` again starts nothing; npm Codex without the launcher → `tmv up` names the pane, process and fix; `tmv down` → office gone, agents working; `tmv down --agents --yes` → ville agents stopped, owned panes gone, pre-existing panes and worktrees kept.
 
