@@ -20,7 +20,8 @@ When these disagree, `milestones.md` wins for scope and `idea.md` for decisions.
 | --- | --- |
 | `claude` | **Lead.** Hands out issues, checks PRs for conflicts, reviews and merges them; works on branches and PRs like everyone else |
 | `claude2` | Worker: visual side (world model, movement, sprites, `tmv new`) |
-| `codex1` | Worker: data side (herdr events, GitHub board, CLI commands) |
+| `agy1` | Worker (agy, Gemini Hydrogen): data side (herdr events, GitHub board, CLI commands); took over from `codex1` (Tom, 2026-12-19) |
+| `agy2` | Worker (agy, Gemini Hydrogen): bugs, tests and whatever the lead assigns |
 | `secretary` | Helper (Claude Haiku): files GitHub issues and emails Tom when work is finished. Writes no code (see [The secretary](#the-secretary)) |
 
 Only the lead sends prompts to other agents.
