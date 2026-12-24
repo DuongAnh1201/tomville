@@ -874,6 +874,15 @@ Most ville state is in the project's git-ignored `.tomville/` (see above). User 
 
 To remove a worktree once its branch is merged: `git worktree remove ../<repo>-<agent>-<n>` (it refuses if there are uncommitted changes).
 
+### Cleaning up worktrees
+
+Tomville checks `git worktree list` for checkouts whose branch is merged (its PR is merged on GitHub — squash merges included — or, with `source = "tasks-md"` or offline, its branch is an ancestor of `origin/main`).
+
+- **`tmv worktree prune`** lists every merged worktree and asks before removing each safe extra one (`Remove worktree … and branch … (PR #… merged)? [y/N]`), using normal `git worktree remove` (never `--force`) and deleting the merged local branch too. `--dry-run` only lists, `--yes` removes every safe one without asking, and `--json` prints structured output.
+- **Safety rules:** main checkouts, the current folder, dirty worktrees (`git status --porcelain`), and worktrees with unpushed commits after the merge (`HEAD` differs from the merged PR's `headRefOid`) are never removed and are listed with their reason. An agent's own worktree (`.tomville/worktrees/<agent>`) is kept because it is theirs for good — if it is still on a merged branch, Tomville notes that it will switch on its next issue.
+- **Watch and office:** when `tmv watch` sees a merged PR with an extra worktree on its branch, it prints a `tmv worktree prune` hint line. In both office UIs (Classic and Workspace), a **Needs Attention** item (`Merged: remove worktree …?`) opens a yes/no dialog on `Enter`. `tmv doctor` also reports merged worktrees and points to `tmv worktree prune`.
+- **Setting:** `[worktrees] prune = "ask"` (default), `"auto"` (removes safe extra ones without asking after a merge), or `"never"` (no watch hint, no auto-removal, and no Attention item; manual `tmv worktree prune` still works). Configure with `tmv config set worktrees.prune ask|auto|never`.
+
 ## CLI
 
 `tomville` works like `claude` and `codex`: run it bare for the interactive app, add options to change how it runs, or use a command for a one-shot job that prints and exits. The installer also adds a short alias, `tmv`.
@@ -949,6 +958,7 @@ Every option is optional. With none, settings come from `settings.toml`, then bu
 | `agent add [NAME]` | Add an agent; update ville settings, GitHub labels, hooks for a new kind, and the generated Team table; offer targeted startup | `--kind`, `--model`, `--place`, `--role`, `--pet`, `--color`, `--yes`, `--no-start` |
 | `agent list` | Read configured teammates and their live status, or unknown when offline | `--json` |
 | `remove NAME` | Remove a job-free non-lead agent after lead/human authorization and confirmation; keep branches, hooks and notes | `--yes`, `--delete-label` |
+| `worktree prune` | List merged worktrees and ask before removing clean extra ones and their merged branches | `--dry-run`, `--yes`, `--json` |
 | `team delete` | Human-only removal of this ville, after a private backup; `notes/` always stays | Typed ville name required even with `--yes`; `--delete-labels` removes only `agent:*` labels |
 | `role NAME ROLE` | Give an agent the `lead` (Tom only, from a terminal), `worker` or `secretary` role; update `ville.toml`, the generated Team table and secretary section, the lead registry, and offer to restart the agents concerned (see [Start your team](#start-your-team)) | `--yes`, `--email`, `--no-restart` |
 | `up` | Build the team in herdr from the ville (see [Start your team](#start-your-team)); with no ville it asks the `new` questions first. Safe to run again | |

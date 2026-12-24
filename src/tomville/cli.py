@@ -253,6 +253,13 @@ def build_parser() -> argparse.ArgumentParser:
         writer.add_argument('--as', dest='as_name', metavar='NAME', help='writer when no herdr pane tells (default: tom)')
     for writer in (doc_new, doc_edit, doc_resolve, doc_revert, doc_move, doc_delete):
         writer.add_argument('--as', dest='as_name', metavar='NAME', help='who is writing when no herdr pane tells (default: tom)')
+    worktree_group = commands.add_parser('worktree', help='inspect or prune merged git worktrees')
+    common_options(worktree_group)
+    worktree_commands = worktree_group.add_subparsers(dest='worktree_command', required=True)
+    worktree_prune = worktree_commands.add_parser('prune', help='list merged worktrees and ask before removing safe extra ones')
+    common_options(worktree_prune)
+    worktree_prune.add_argument('--dry-run', action='store_true', help='list merged worktrees without removing anything')
+    worktree_prune.add_argument('--yes', action='store_true', help='remove every safe extra merged worktree without asking')
     return parser
 
 
@@ -486,7 +493,7 @@ def gitignore_step(args: argparse.Namespace) -> list[str]:
 
 # Commands that use a ville: refused in the home folder and outside a git repository (#197).
 VILLE_COMMANDS = frozenset({None, 'up', 'down', 'status', 'task', 'send', 'watch', 'doc', 'setup', 'new',
-                            'timeline', 'telegram', 'reply', 'remove', 'role', 'team'})
+                            'timeline', 'telegram', 'reply', 'remove', 'role', 'team', 'worktree'})
 HOME_REFUSAL = '~ is your home folder; run tmv inside a project (a git repository)'
 
 
@@ -802,6 +809,31 @@ def dependency_checks():
     return checks
 
 
+def worktree_command(args: argparse.Namespace, project: Path, settings: OfficeSettings) -> int:
+    from tomville.core import worktrees
+
+    def confirm(question: str) -> bool:
+        if not (sys.stdin.isatty() and sys.stdout.isatty()):
+            raise ValueError('worktree prune requires a terminal for confirmation, or --yes / --dry-run')
+        return input(question + ' ').strip().lower() in ('y', 'yes')
+
+    confirm_fn = confirm if (not args.dry_run and not args.yes and sys.stdin.isatty() and sys.stdout.isatty()) else None
+    result = worktrees.prune_worktrees(project, settings, dry_run=args.dry_run, yes=args.yes, confirm=confirm_fn)
+    rows = result['worktrees']
+    if not rows:
+        text = 'No merged worktrees.'
+    else:
+        lines: list[str] = []
+        for row in rows:
+            pr = f", PR #{row['pr']}" if row.get('pr') is not None else ''
+            action = row['action']
+            status = 'would remove' if action == 'would_remove' else row['message']
+            lines.append(f"{row['path']} (branch {row['branch']}{pr}) — {status}")
+        text = '\n'.join(lines)
+    output(result, args, text)
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
@@ -847,6 +879,8 @@ def main(argv: list[str] | None = None) -> int:
             return agent_command(args, project, settings)
         if args.command == 'role':
             return role_command(args, project, settings)
+        if args.command == 'worktree':
+            return worktree_command(args, project, settings)
         if args.command == 'watch':
             from tomville.core import watch
             from tomville.core.messages import repo_root

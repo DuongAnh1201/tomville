@@ -582,7 +582,8 @@ class AttentionPanel(SidebarTextScroll):
             lines = [("› " if chosen else "  ") + reason]
             if item.task_id:
                 lines.append(f"  {item.task_id}")
-            lines.append(f"  Enter: {'Open agent' if item.agent else 'Review task'}")
+            action_hint = "Open agent" if item.agent else "Remove worktree" if item.id.startswith("worktree:") else "Review task"
+            lines.append(f"  Enter: {action_hint}")
             start = int(bool(hint)) + sum(end - begin + 1 for begin, end in self.rows)
             self.rows.append((start, start + len(lines) - 1))
             for number, line in enumerate(lines):

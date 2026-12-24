@@ -7,17 +7,18 @@ import re
 import subprocess
 import time
 import webbrowser
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 from rich.text import Text
 
-from tomville.core import docs
+from tomville.core import docs, worktrees
 from tomville.core.categories import CategoryScheme, CategorizedEvent, CategorizedTimeline, categorize
 from tomville.core.events import EventReader
-from tomville.core.models import Agent, AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Card, Column, Event, TimelineEvent
+from tomville.core.models import Agent, AgentAppeared, AgentLeft, AgentStatusChanged, AttentionItem, CardChanged, CardRemoved, BoardOffline, BoardOnline, DocChanged, MessageSent, ReportedEvent, Card, Column, Event, Severity, TimelineEvent
 from tomville.core.settings import ReaderSettings, load_settings
 from tomville.core.timeline import AttentionRules, TimelineStore, normalize, resolution_record
+from tomville.core.worktrees import WorktreeStatus
 
 from textual.app import App, ComposeResult
 from textual.binding import Binding
@@ -31,6 +32,7 @@ from tomville.core.shapes.rooms import RoomsShape
 from tomville.core.world import World
 from tomville.tui.chooser import UiChooser, UiSwitch
 from tomville.tui.office import OfficeView
+from tomville.tui.worktree_dialog import WorktreePruneDialog
 
 # Terminal cells are roughly twice as tall as they are wide.
 MIN_OFFICE_WIDTH = 30
@@ -113,7 +115,7 @@ class AttentionPanel(Static):
         text = Text(hint + "\n" if hint else "")
         for index, item in enumerate(self.items):
             marker = "› " if index == self.selected else "  "
-            target = item.task_id or item.agent or "event"
+            target = item.task_id or item.agent or ("worktree" if item.id.startswith("worktree:") else "event")
             line = f"{marker}{item.severity.value.upper()} · {target}: {item.reason}"
             text.append(line + ("\n" if index < len(self.items) - 1 else ""), style="bold reverse" if index == self.selected else "")
         self.update(text)
@@ -152,6 +154,9 @@ class OfficeState:
     attention_rules: AttentionRules
     sprites: Sprites
     fps: int
+    worktree_entries: dict[str, WorktreeStatus] = field(default_factory=dict)
+    dismissed_worktrees: set[str] = field(default_factory=set)
+    worktree_seen_at: dict[str, datetime] = field(default_factory=dict)
 
 
 class TomvilleApp(App):
@@ -198,6 +203,9 @@ class TomvilleApp(App):
             self.reader, self.world, self.timeline = state.reader, state.world, state.timeline
             self.category_scheme, self.categorized_timeline = state.category_scheme, state.categorized_timeline
             self.attention_rules, self.sprites, self.fps = state.attention_rules, state.sprites, state.fps
+            self._worktree_entries = state.worktree_entries
+            self._dismissed_worktrees = state.dismissed_worktrees
+            self._worktree_seen_at = state.worktree_seen_at
             self.reader.board_wake = asyncio.Event()  # the old one belongs to the last app's event loop
         else:
             self.reader = EventReader(self.project, self.settings)
@@ -208,11 +216,15 @@ class TomvilleApp(App):
             self.world = make_world(self.settings, lead)
             self.sprites = sprites or Sprites.from_settings(self.settings)
             self.fps = fps if fps is not None else getattr(self.settings, "fps", DEFAULT_FPS)
+            self._worktree_entries: dict[str, WorktreeStatus] = {}
+            self._dismissed_worktrees: set[str] = set()
+            self._worktree_seen_at: dict[str, datetime] = {}
         self.world.set_shape(self.office_shape(self.world))  # after a switch: this UI's office
         self.reader.snapshot = self.load_snapshot
         self._sidebar_visible: bool | None = None  # None follows available space
         self._frame_timer = None
         self._last_frame = time.monotonic()
+        self._worktree_task: asyncio.Task[None] | None = None
 
     def compose(self) -> ComposeResult:
         yield Header()
@@ -250,6 +262,8 @@ class TomvilleApp(App):
             self.load_snapshot(agents, cards)
         if self.live:
             self.run_worker(self.reader.run(self.handle_event), name="live-data")
+        if not self.carried:
+            self._schedule_worktree_refresh()
 
     def office_shape(self, world: World) -> TeamShape:
         """The classic office draws a lead team as today's office, never as four rooms."""
@@ -258,7 +272,8 @@ class TomvilleApp(App):
     def office_state(self) -> OfficeState:
         """This office's data, for the UI that takes over."""
         return OfficeState(self.reader, self.world, self.timeline, self.category_scheme, self.categorized_timeline,
-                           self.attention_rules, self.sprites, self.fps)
+                           self.attention_rules, self.sprites, self.fps,
+                           self._worktree_entries, self._dismissed_worktrees, self._worktree_seen_at)
 
     def action_choose_ui(self) -> None:
         """u: pick Classic or Workspace; Enter switches at once."""
@@ -315,6 +330,8 @@ class TomvilleApp(App):
     def on_unmount(self) -> None:
         if self._frame_timer is not None:
             self._frame_timer.stop()
+        if self._worktree_task is not None and not self._worktree_task.done():
+            self._worktree_task.cancel()
 
     def action_cycle_fps(self) -> None:
         i = FPS_CHOICES.index(self.fps) if self.fps in FPS_CHOICES else -1
@@ -374,6 +391,9 @@ class TomvilleApp(App):
         item = self.query_one(AttentionPanel).selected_item()
         if item is None:
             return
+        if item.id.startswith("worktree:"):
+            self.open_worktree_prune(item)
+            return
         if item.url:
             webbrowser.open(item.url)
             return
@@ -386,6 +406,77 @@ class TomvilleApp(App):
             run_command(["herdr", "agent", "focus", target], self.project)
         except (OSError, subprocess.TimeoutExpired) as error:
             self.notify(str(error), title="Could not open pane")
+
+    def open_worktree_prune(self, item: AttentionItem) -> None:
+        """Open the yes/no dialog for a merged worktree Attention item."""
+        entry = self._worktree_entries.get(item.id)
+        if entry is None:
+            self._show_attention()
+            return
+        if isinstance(self.screen, WorktreePruneDialog):
+            return
+        self.push_screen(
+            WorktreePruneDialog(entry),
+            lambda confirmed: self._handle_worktree_prune(item.id, entry, confirmed),
+        )
+
+    def _handle_worktree_prune(self, key: str, entry: WorktreeStatus, confirmed: bool | None) -> None:
+        if confirmed is None:
+            return
+        if not confirmed:
+            self._dismissed_worktrees.add(str(entry.path))
+            self._worktree_entries.pop(key, None)
+            self._show_attention()
+            return
+        ok, message = worktrees.remove_worktree(self.project, entry)
+        self._worktree_entries.pop(key, None)
+        if ok:
+            self._write_timeline([Text(f"{datetime.now().astimezone():%H:%M:%S} {message}")])
+            self.notify(message, title="Worktree removed")
+        else:
+            self.notify(message, title="Worktree kept")
+        self._show_attention()
+
+    def _schedule_worktree_refresh(self) -> None:
+        if (getattr(self.settings, "demo", False)
+                or getattr(self.settings, "worktrees_prune", "ask") == "never"
+                or not (self.project / ".git").exists()):
+            return
+        if self._worktree_task is not None and not self._worktree_task.done():
+            return
+        self._worktree_task = asyncio.create_task(self.refresh_worktrees())
+
+    async def refresh_worktrees(self) -> None:
+        """Find merged extra worktrees off the UI thread and update Attention (or auto-prune)."""
+        prune = getattr(self.settings, "worktrees_prune", "ask")
+        if prune == "never" or getattr(self.settings, "demo", False) or not (self.project / ".git").exists():
+            self._worktree_entries.clear()
+            if self.is_mounted:
+                self._show_attention()
+            return
+        try:
+            entries = await asyncio.to_thread(worktrees.find_worktrees, self.project, self.settings)
+        except (OSError, subprocess.SubprocessError):
+            return
+        if prune == "auto":
+            for entry in entries:
+                if not entry.removable:
+                    continue
+                ok, message = await asyncio.to_thread(worktrees.remove_worktree, self.project, entry)
+                if ok and self.is_mounted:
+                    self._write_timeline([Text(f"{datetime.now().astimezone():%H:%M:%S} {message}")])
+                    self.notify(message, title="Worktree pruned")
+            self._worktree_entries.clear()
+        else:
+            updated: dict[str, WorktreeStatus] = {}
+            for entry in entries:
+                if entry.removable and str(entry.path) not in self._dismissed_worktrees:
+                    key = f"worktree:{entry.path}"
+                    self._worktree_seen_at.setdefault(key, datetime.now(timezone.utc))
+                    updated[key] = entry
+            self._worktree_entries = updated
+        if self.is_mounted:
+            self._show_attention()
 
     def action_board_interval(self):
         choices = (15, 30, 60, 120)
@@ -431,6 +522,8 @@ class TomvilleApp(App):
         self.world.apply(event)
         self._show_attention()
         self._show_state()
+        if isinstance(event, CardChanged) and event.card.column is Column.DONE and event.old_column is not Column.DONE:
+            self._schedule_worktree_refresh()
 
     def _record(self, event: Event) -> list[Text]:
         """Log one event (and what it resolves) to the timeline and Attention; its timeline lines."""
@@ -472,8 +565,29 @@ class TomvilleApp(App):
         if not records:
             self.query_one(TimelinePanel).write("Office open. Waiting for agents…")
 
+    def _worktree_attention_items(self) -> list[AttentionItem]:
+        if getattr(self.settings, "worktrees_prune", "ask") != "ask":
+            return []
+        return [
+            AttentionItem(
+                id=key,
+                agent=None,
+                task_id=None,
+                reason=f"Merged: remove worktree {entry.path.name}?",
+                created_at=self._worktree_seen_at.get(key, datetime.now(timezone.utc)),
+                pane_id=None,
+                url=None,
+                severity=Severity.NORMAL,
+            )
+            for key, entry in sorted(self._worktree_entries.items())
+        ]
+
+    def attention_items(self) -> list[AttentionItem]:
+        combined = [*self.attention_rules.ordered(), *self._worktree_attention_items()]
+        return sorted(combined, key=lambda item: (-self.attention_rules.PRIORITY[item.severity], item.created_at, item.id))
+
     def _show_attention(self) -> None:
-        items = self.attention_rules.ordered()
+        items = self.attention_items()
         self.world.set_attention(items)
         self.query_one(AttentionPanel).set_items(items, team_missing=self.team_missing())
 

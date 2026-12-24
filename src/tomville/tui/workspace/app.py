@@ -517,6 +517,9 @@ class WorkspaceApp(TomvilleApp):
         item = self.query_one(AttentionPanel).selected_item()
         if item is None:
             return
+        if item.id.startswith("worktree:"):
+            self.open_worktree_prune(item)
+            return
         if item.url or not (item.pane_id or item.agent):
             self.push_screen(FocusScreen(item))
         else:
@@ -555,7 +558,7 @@ class WorkspaceApp(TomvilleApp):
     # --- panels ----------------------------------------------------------------------------------
 
     def _show_attention(self) -> None:
-        items = self.attention_rules.ordered()
+        items = self.attention_items()
         self.world.set_attention(items)
         self.query_one(AttentionPanel).set_items(items, team_missing=self.team_missing())
 

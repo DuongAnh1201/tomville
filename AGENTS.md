@@ -95,7 +95,7 @@ GitHub watching is opt-in: `[board] watch = false` by default. Only when `[board
    - `MERGEABLE`: go on.
 2. **Review:** read the diff (`gh pr diff P`), run `uv run pytest` and the milestone Check on the PR branch.
 3. **Check the issue comment** exists and is complete.
-4. **Merge a team PR if possible (outside/fork/unverified PRs require Tom's explicit approval):** `gh pr merge P --squash --delete-branch`. `Fixes #N` closes the issue.
+4. **Merge a team PR if possible (outside/fork/unverified PRs require Tom's explicit approval):** `gh pr merge P --squash --delete-branch`. `Fixes #N` closes the issue. After merging, run `tmv worktree prune --dry-run` and tell Tom about leftovers; don't answer the `tmv worktree prune` question for Tom unless `[worktrees] prune = "auto"`.
 5. If it can't be merged (failing tests, missing comment, wrong scope), comment on the PR with what's needed and tell the author.
 
 ### Telegram (when the ville has it on)
@@ -252,6 +252,7 @@ This project runs as a Tomville team office. The rules for agents:
 - Lead only: with `[board] watch = true`, keep `tmv watch` running in the background. It polls every `[board] check_seconds` and exits on changes; handle them and restart it.
 - Lead only: team PR → check conflicts, review/test and merge when ready; outside/fork/unverified PR → review and report to Tom via Telegram/email, never merge without Tom’s approval; new issue → label and assign, or ask Tom.
 - Work items are GitHub issues. Use `tmv task new "title"`, `tmv task take N`, `tmv task move N review` and `tmv task list` instead of long `gh` commands.
+- Lead only: after `gh pr merge`, run `tmv worktree prune --dry-run` and tell Tom about leftovers; never answer `tmv worktree prune` for Tom unless `[worktrees] prune = "auto"`.
 - Workers: one worktree each, at .tomville/worktrees/<name>. Make a branch per issue inside it; never create worktrees anywhere else.
 - Never commit Tomville's local files (.tomville/ state, notes/timeline/); they are git-ignored. If git status shows one as untracked, fix .gitignore with tmv setup instead of committing it.
 - Messages starting with `📱 Tom (Telegram):` come from Tom's phone. The lead answers with `tmv reply "text"`; keep replies short.

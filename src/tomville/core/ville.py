@@ -324,6 +324,7 @@ def rules_text(settings: OfficeSettings) -> str:
     if settings.source == 'github':
         lines += [
             '- Work items are GitHub issues. Use `tmv task new "title"`, `tmv task take N`, `tmv task move N review` and `tmv task list` instead of long `gh` commands.',
+            '- Lead only: after `gh pr merge`, run `tmv worktree prune --dry-run` and tell Tom about leftovers; never answer `tmv worktree prune` for Tom unless `[worktrees] prune = "auto"`.',
         ]
     else:
         lines += ['- Work items are rows in `TASKS.md`; keep each row\'s status column up to date.']
